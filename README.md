@@ -1,0 +1,84 @@
+# RootSage
+
+Evidence-verified root cause analysis for Kubernetes incidents.
+
+When a cloud application fails, RootSage inspects pods, events, logs and configuration, then reports the root cause **with proof that code has checked against the raw data**. If the proof is missing, it hands the incident to a human instead of guessing.
+
+> Status: Level 1 of 6. Work in progress.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Incident snapshot] --> B[Investigator: rules or LLM agent]
+    B <--> C[Read-only tools]
+    C --> D[(Evidence store: E1, E2, ...)]
+    B --> E{Verifier}
+    D --> E
+    E -->|every quote is real| F[Root cause with proof]
+    E -->|proof missing| G[Escalate to human]
+```
+
+- **Tools** replay recorded incidents, so no live cluster is needed and every run sees the same data.
+- **Evidence store** gives each tool result an id that a diagnosis must cite.
+- **Verifier** is plain Python. It rejects quotes that do not exist in the cited result.
+- **Investigators** are interchangeable: a rule-based baseline and a single LLM agent.
+
+## Quick start
+
+Needs Python 3.10+ and Git. The core has no third-party dependencies.
+
+```bash
+python scripts/get_data.py
+python -m rootsage investigate boutique/runtime/9 --show-answer
+python -m rootsage eval --system boutique
+```
+
+### Use the LLM agent
+
+Works with any OpenAI-compatible API that supports tool calling. With [Ollama](https://ollama.com), logs stay on your machine:
+
+```bash
+ollama pull qwen3:8b
+cp .env.example .env
+python -m rootsage investigate boutique/runtime/9 --engine llm --show-answer
+python -m rootsage eval --engine llm --system boutique --limit 5
+```
+
+Ollama's default context window can be too short for an investigation. If the agent forgets earlier results, set `OLLAMA_CONTEXT_LENGTH=16384` and restart Ollama.
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## Results
+
+Rule-based baseline on the runtime faults of [Cloud-OpsBench](https://github.com/LLM4Ops/Cloud-OpsBench):
+
+| System | Cases | Correct | Confidently wrong | Escalated |
+|---|---:|---:|---:|---:|
+| Online Boutique (rules were written on this) | 45 | 95.6% | 0.0% | 4.4% |
+| Train-Ticket (not looked at while writing rules) | 96 | 0.0% | 2.1% | 97.9% |
+
+The rules do not transfer. Train-Ticket has different faults, such as database and port conflicts, and none of the rules cover them. This is the gap the LLM agent has to close. LLM results are not measured yet.
+
+## Known limitations
+
+- The verifier proves that a quote is real, not that it is enough. In `trainticket/runtime/81` the readiness probe really did fail, but the cause was a sidecar holding the port.
+- Only the 12 runtime root causes are covered, out of 57 in the benchmark.
+
+## Roadmap
+
+1. **Baseline, tools, single agent, verifier** (this version)
+2. RAG over runbooks and past incidents
+3. Multi-agent workflow with LangGraph, and tools served over MCP
+4. Challenger agent that looks for evidence against the diagnosis
+5. Full evaluation: accuracy, confidently wrong rate, cost, latency
+6. FastAPI service, dashboard, human approval, Docker
+
+## Data
+
+Incidents come from Cloud-OpsBench (Wang et al., 2026, [arXiv:2603.00468](https://arxiv.org/abs/2603.00468)), released under the MIT License. The download script pins one commit so that scores stay comparable.
