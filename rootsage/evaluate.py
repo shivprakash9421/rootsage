@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .case import load_case
+from .llm import LLMError
 from .result import Result
 from .tools import Toolbox
 
@@ -46,7 +47,11 @@ def evaluate(case_ids: list[str], investigator: Investigator) -> tuple[Score, li
     score, rows = Score(), []
     for case_id in case_ids:
         incident, truth = load_case(case_id)
-        result = investigator(Toolbox(incident))
+        try:
+            result = investigator(Toolbox(incident))
+        except LLMError as error:
+            print(f"Stopped at {case_id}, keeping {score.total} finished cases. {error}")
+            break
         outcome = judge(result, truth)
         score.add(outcome)
         d = result.diagnosis

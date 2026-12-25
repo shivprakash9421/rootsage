@@ -36,16 +36,15 @@ python -m rootsage eval --system boutique
 
 ### Use the LLM agent
 
-Works with any OpenAI-compatible API that supports tool calling. With [Ollama](https://ollama.com), logs stay on your machine:
+Works with any OpenAI-compatible API that supports tool calling. Copy `.env.example` to `.env`, choose one option and run:
 
 ```bash
-ollama pull qwen3:8b
-cp .env.example .env
 python -m rootsage investigate boutique/runtime/9 --engine llm --show-answer
 python -m rootsage eval --engine llm --system boutique --limit 5
 ```
 
-Ollama's default context window can be too short for an investigation. If the agent forgets earlier results, set `OLLAMA_CONTEXT_LENGTH=16384` and restart Ollama.
+- **Gemini API** is quick to set up and has a free tier. Prompts leave your machine, so use it only with public data such as this benchmark.
+- **[Ollama](https://ollama.com)** keeps logs on your machine: `ollama pull qwen3.5:4b`. Its default context window can be too short for an investigation. If the agent forgets earlier results, set `OLLAMA_CONTEXT_LENGTH=16384` and restart Ollama.
 
 ### Tests
 

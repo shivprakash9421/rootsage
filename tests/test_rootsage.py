@@ -134,3 +134,30 @@ def test_client_talks_to_an_openai_compatible_server():
     server.server_close()
     with pytest.raises(LLMError):
         ChatClient(url, "m1", "k").chat([], [])
+
+
+def test_client_retries_when_rate_limited(monkeypatch):
+    waits, replies = [], [429, 503, 200]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            status = replies.pop(0)
+            self.send_response(status)
+            if status == 429:
+                self.send_header("Retry-After", "3")
+            self.end_headers()
+            self.wfile.write(b'{"choices": [{"message": {"content": "ok"}}]}')
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setattr("rootsage.llm.time.sleep", waits.append)
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = ChatClient(f"http://127.0.0.1:{server.server_port}/v1", "m1", "k")
+    client.min_interval = 0
+    assert client.chat([], [])["content"] == "ok"
+    assert waits == [3, 10]
+    server.shutdown()
+    server.server_close()
