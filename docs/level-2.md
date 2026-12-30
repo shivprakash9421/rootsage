@@ -58,7 +58,25 @@ How to read this honestly:
 - **Test is easier than dev.** Dev has two cases per root cause. Test keeps the benchmark's mix, where 65 of 93 cases are four types that quote a clear message: wrong password, wrong port, zero replicas and sidecar conflict.
 - **Weak spot:** with runbooks only, no liveness case (0 of 9 in test) is ranked first. Liveness and readiness runbooks share almost all words.
 - Six of the runbooks were written for this project, after seeing memory cases and dev cases 81 and 84, never test cases.
-- This scores the search, not the diagnosis. Agent accuracy with and without RAG is not measured yet.
+- This scores the search, not the diagnosis. The next section scores the diagnosis.
+
+## Measured: the agent with and without RAG
+
+Model `gemini-3.5-flash-lite`, keyword search, one run per setting, 30 December 2026.
+
+| Same 24 dev cases | Correct | Confidently wrong | Escalated | API requests |
+|---|---:|---:|---:|---:|
+| Rules | 11 (45.8%) | 1 (4.2%) | 12 (50.0%) | 0 |
+| LLM agent | 21 (87.5%) | 3 (12.5%) | 0 (0.0%) | 141 |
+| LLM agent + runbooks (RAG) | 23 (95.8%) | 0 (0.0%) | 1 (4.2%) | 150 |
+
+What the runs taught us:
+
+- **RAG helped with shared-database faults.** Without runbooks the agent often blamed a service that only suffered from the fault. All 3 confident mistakes were of this kind. The other fault types were solved with and without RAG.
+- **The verifier caused a wrong answer.** The agent named the database correctly, was refused for weak proof, and switched to a victim whose proof passed. It may no longer change the blame without new evidence.
+- **That guard is not complete.** Any new evidence unlocks a change, even if it is unrelated. The Level 4 challenger should close this gap.
+- **The same case can get different answers.** `trainticket/runtime/81` was solved in one run and failed in another with the same settings, so one run proves little.
+- **First 12 cases:** used to design the guards (10 correct without RAG, 12 with). **Last 12:** run afterwards with no code change (11 and 11).
 
 ## Questions an interviewer may ask
 
@@ -72,3 +90,5 @@ How to read this honestly:
 8. **How did you prevent leakage?** Memory, dev and test do not overlap, a case cannot find itself, service names are removed, and tests check this. One of those tests caught a service name hidden in a URL.
 9. **Your score rises with past incidents. Is that real?** Partly. 80 of 93 test cases repeat the wording of a remembered one, so I report runbooks only as the main number.
 10. **How do you evaluate RAG?** In two parts: retrieval (hit@k, MRR) and the final answer (correct, confidently wrong, escalated). Otherwise you cannot tell which part failed.
+11. **Did RAG really help?** On 24 dev cases, confident mistakes fell from 3 to 0 and correct answers rose from 21 to 23. The gain comes from one fault family, shared-database faults. The sample is small, so I call it promising, not proven.
+12. **Tell me about a bug you found by measuring.** My verifier pushed the agent from a right answer to a wrong one, because the wrong one was easier to prove. I found it in the saved refusals and added a rule against changing the blame without new evidence.

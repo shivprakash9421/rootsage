@@ -72,7 +72,15 @@ Rule-based baseline on the runtime faults of [Cloud-OpsBench](https://github.com
 | Online Boutique (rules were written on this) | 45 | 95.6% | 0.0% | 4.4% |
 | Train-Ticket (not looked at while writing rules) | 96 | 0.0% | 2.1% | 97.9% |
 
-The rules do not transfer. Train-Ticket has different faults, such as database and port conflicts, and none of the rules cover them. This is the gap the LLM agent has to close. LLM results are not measured yet.
+The rules do not transfer. Train-Ticket has different faults, such as database and port conflicts, and none of the rules cover them. This is the gap the LLM agent has to close. **LLM agent** with `gemini-3.5-flash-lite` on the dev split, two cases per root cause:
+
+| Same 24 dev cases | Correct | Confidently wrong | Escalated | API requests |
+|---|---:|---:|---:|---:|
+| Rules | 11 (45.8%) | 1 (4.2%) | 12 (50.0%) | 0 |
+| LLM agent | 21 (87.5%) | 3 (12.5%) | 0 (0.0%) | 141 |
+| LLM agent + runbooks (RAG) | 23 (95.8%) | 0 (0.0%) | 1 (4.2%) | 150 |
+
+These are development numbers, one run per setting. The agent's guards were designed after seeing 12 of these cases, so expect lower scores on new incidents. The 93 held-out test cases have not been used with the LLM yet.
 
 **Retrieval quality**, keyword search on 93 held-out cases, without an LLM:
 
