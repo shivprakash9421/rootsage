@@ -66,20 +66,37 @@ def run_eval(args) -> None:
     name = args.split or args.system
     cases = load_split()[args.split] if args.split else list_cases(args.system)
     cases = cases[args.skip:][: args.limit]
-    done = 0
+    setup = {"engine": args.engine, "rag": args.rag, "cases_from": name}
+    finished = []
+    if args.resume:
+        out = Path(args.resume)
+        saved = json.loads(out.read_text(encoding="utf-8"))
+        if {key: saved.get(key) for key in setup} != setup:
+            raise LLMError(f"{out} was made with other settings, so its results cannot be mixed with this run.")
+        finished = saved["cases"]
+    else:
+        out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}-{name}.json"
+        out.parent.mkdir(exist_ok=True)
+    rows_so_far = [row for row in finished if row["case"] in cases]
+    done = len(rows_so_far)
+
+    def save(rows: list[dict]) -> None:
+        out.write_text(json.dumps({**setup, "cases": rows}, indent=2), encoding="utf-8")
 
     def on_case(row: dict) -> None:
         nonlocal done
         done += 1
+        rows_so_far.append(row)
+        save(rows_so_far)  # after every case, so a stopped run loses nothing
         if args.engine == "llm" or args.verbose or row["outcome"] == "wrong":
             show(f"{done:>3}/{len(cases)} {row['outcome']:<10} {row['case']:<26} expected {row['expected']} | got {row['answer']}")
 
-    score, rows = evaluate(cases, pick(args), on_case)
+    show(f"Results go to {out}" + (f"   ({done} cases already finished)" if done else ""))
+    score, rows = evaluate(cases, pick(args), on_case, finished)
     show(f"\nEngine: {args.engine}   Knowledge: {args.rag}   Cases: {name}\n{score.report()}")
-    Path("runs").mkdir(exist_ok=True)
-    out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}-{name}.json"
-    out.write_text(json.dumps({"rag": args.rag, "score": vars(score), "cases": rows}, indent=2), encoding="utf-8")
-    show(f"\nSaved {out}")
+    save(rows)
+    if len(rows) < len(cases):
+        show(f"\nNot finished. Run the same command again and add: --resume {out}")
 
 
 def search(args) -> None:
@@ -117,6 +134,7 @@ def main() -> int:
     many.add_argument("--split", choices=["dev", "test"], help="use a frozen split instead of --system")
     many.add_argument("--limit", type=int)
     many.add_argument("--skip", type=int, default=0, help="continue after cases that are already done")
+    many.add_argument("--resume", metavar="FILE", help="continue an unfinished run")
     many.add_argument("--verbose", action="store_true")
     many.set_defaults(run=run_eval)
 
@@ -140,6 +158,9 @@ def main() -> int:
     except (FileNotFoundError, LLMError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nStopped by you.", file=sys.stderr)
+        return 130
     return 0
 
 

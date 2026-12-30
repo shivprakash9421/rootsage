@@ -46,10 +46,15 @@ def judge(result: Result, truth) -> str:
 
 
 def evaluate(
-    case_ids: list[str], investigator: Investigator, on_case: Callable[[dict], None] = lambda row: None
+    case_ids: list[str], investigator: Investigator, on_case: Callable[[dict], None] = lambda row: None,
+    finished: list[dict] | None = None,
 ) -> tuple[Score, list[dict]]:
-    score, rows = Score(), []
-    for case_id in case_ids:
+    """Score the cases. ``finished`` holds rows of an earlier run that was interrupted."""
+    score, rows = Score(), [row for row in finished or [] if row["case"] in case_ids]
+    for row in rows:
+        score.add(row["outcome"])
+    done = {row["case"] for row in rows}
+    for case_id in (c for c in case_ids if c not in done):
         incident, truth = load_case(case_id)
         try:
             result = investigator(Toolbox(incident))

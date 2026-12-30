@@ -1,4 +1,6 @@
+import io
 import json
+from urllib.error import HTTPError
 
 import pytest
 
@@ -168,3 +170,32 @@ def test_evaluation_reports_each_case_as_it_finishes():
     cases = load_split()["dev"][:2]
     evaluate(cases, lambda b: agent.investigate(b, ScriptedModel(("escalate", {"reason": "?"}))), seen.append)
     assert [row["case"] for row in seen] == cases
+
+
+@needs_data
+def test_interrupted_evaluation_continues_where_it_stopped():
+    seen = []
+    cases = load_split()["dev"][:2]
+    earlier = [{"case": cases[0], "outcome": "correct"}]
+    give_up = lambda b: agent.investigate(b, ScriptedModel(("escalate", {"reason": "?"})))  # noqa: E731
+    score, rows = evaluate(cases, give_up, seen.append, earlier)
+    assert [row["case"] for row in seen] == cases[1:] and len(rows) == 2
+    assert (score.correct, score.escalated) == (1, 1)
+
+
+def test_client_survives_a_long_busy_period_and_a_timeout(monkeypatch):
+    replies = [TimeoutError()] + [HTTPError("u", 503, "busy", {}, io.BytesIO(b"")) for _ in range(7)] + [io.BytesIO(b'{"ok": 1}')]
+    waits, messages = [], []
+
+    def urlopen(request, timeout):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr("rootsage.llm.urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("rootsage.llm.time.sleep", waits.append)
+    client = ChatClient("http://x/v1", "m", "k")
+    client.on_wait = messages.append
+    assert client._post("x", {}, 0) == {"ok": 1}
+    assert max(waits) == 60 and len(messages) == 8

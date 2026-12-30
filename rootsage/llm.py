@@ -10,7 +10,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = 9
+MAX_DELAY = 60
+TIMEOUT = 240
 
 
 class LLMError(RuntimeError):
@@ -62,7 +64,7 @@ class ChatClient:
         for attempt in range(1, MAX_ATTEMPTS + 1):
             self._pace(interval)
             try:
-                with urllib.request.urlopen(request, timeout=600) as response:
+                with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                     return json.load(response)
             except urllib.error.HTTPError as error:
                 detail = error.read().decode(errors="replace")[:300]
@@ -71,7 +73,11 @@ class ChatClient:
                 delay = self._delay(error.headers.get("Retry-After"), attempt)
                 self.on_wait(f"API is busy ({error.code}), trying again in {delay:.0f} s")
                 time.sleep(delay)
-            except (urllib.error.URLError, TimeoutError) as error:
+            except TimeoutError as error:
+                if attempt == MAX_ATTEMPTS:
+                    raise LLMError(f"The model did not answer within {TIMEOUT} s.") from error
+                self.on_wait(f"no answer after {TIMEOUT} s, trying again")
+            except urllib.error.URLError as error:
                 raise LLMError(f"Cannot reach the model at {self.base_url}: {error}") from error
             except ValueError as error:
                 raise LLMError("Model API sent an unexpected response.") from error
@@ -85,7 +91,7 @@ class ChatClient:
 
     @staticmethod
     def _delay(retry_after: str | None, attempt: int) -> float:
-        """Use the server's hint when it gives one, otherwise wait 5, 10, 20, 40 s."""
+        """Use the server's hint when it gives one, otherwise wait 5, 10, 20, 40, then 60 s."""
         if retry_after and retry_after.isdigit():
-            return min(int(retry_after), 60)
-        return 5 * 2 ** (attempt - 1)
+            return min(int(retry_after), MAX_DELAY)
+        return min(5 * 2 ** (attempt - 1), MAX_DELAY)
