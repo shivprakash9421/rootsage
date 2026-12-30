@@ -26,12 +26,12 @@ def embedder(client: ChatClient):
     return EmbeddingCache(client.embed, client.embed_model, DATA_ROOT.parent / "embedding_cache.json")
 
 
-def pick(args, on_step=lambda text: None):
+def pick(args, on_step=lambda text: None, client: ChatClient | None = None):
     if args.engine == "rules":
         if args.rag != "off":
             raise LLMError("--rag needs --engine llm")
         return rules.investigate
-    client = ChatClient()
+    client = client or ChatClient(model=args.model)
     client.on_wait = lambda message: show(f"  ... {message}")
     knowledge = None
     if args.rag != "off":
@@ -44,7 +44,10 @@ def investigate(args) -> None:
     incident, truth = load_case(args.case)
     show(f"Incident   {incident.case_id}\nSymptom    {incident.symptom}")
     start, live = time.monotonic(), args.engine == "llm"
-    investigator = pick(args, lambda text: show(f"  {time.monotonic() - start:4.0f}s  {text}"))
+    client = ChatClient(model=args.model) if live else None
+    if client:
+        show(f"Model      {client.model}")
+    investigator = pick(args, lambda text: show(f"  {time.monotonic() - start:4.0f}s  {text}"), client)
     show("\nInvestigation")
     if live:
         show("  asking the model, each step appears as it happens")
@@ -60,13 +63,16 @@ def investigate(args) -> None:
         show(f"\nESCALATED TO HUMAN\n           {result.escalation_reason}")
     if args.show_answer:
         show(f"\nExpected   {truth.component}: {truth.root_cause}")
+    if client:
+        show(f"\nAPI requests used: {client.requests}")
 
 
 def run_eval(args) -> None:
     name = args.split or args.system
     cases = load_split()[args.split] if args.split else list_cases(args.system)
     cases = cases[args.skip:][: args.limit]
-    setup = {"engine": args.engine, "rag": args.rag, "cases_from": name}
+    client = ChatClient(model=args.model) if args.engine == "llm" else None
+    setup = {"engine": args.engine, "model": client.model if client else None, "rag": args.rag, "cases_from": name}
     finished = []
     if args.resume:
         out = Path(args.resume)
@@ -92,8 +98,9 @@ def run_eval(args) -> None:
             show(f"{done:>3}/{len(cases)} {row['outcome']:<10} {row['case']:<26} expected {row['expected']} | got {row['answer']}")
 
     show(f"Results go to {out}" + (f"   ({done} cases already finished)" if done else ""))
-    score, rows = evaluate(cases, pick(args), on_case, finished)
-    show(f"\nEngine: {args.engine}   Knowledge: {args.rag}   Cases: {name}\n{score.report()}")
+    score, rows = evaluate(cases, pick(args, client=client), on_case, finished)
+    engine = f"{args.engine} ({client.model}, {client.requests} API requests)" if client else args.engine
+    show(f"\nEngine: {engine}   Knowledge: {args.rag}   Cases: {name}\n{score.report()}")
     save(rows)
     if len(rows) < len(cases):
         show(f"\nNot finished. Run the same command again and add: --resume {out}")
@@ -140,6 +147,7 @@ def main() -> int:
 
     for command in (one, many):
         command.add_argument("--engine", choices=["rules", "llm"], default="rules")
+        command.add_argument("--model", help="use this model instead of LLM_MODEL from .env")
         command.add_argument("--rag", choices=["off", *SOURCES], default="off", help="knowledge the LLM agent may search")
 
     find = commands.add_parser("search", help="try the knowledge search by hand")

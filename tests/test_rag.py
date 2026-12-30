@@ -8,7 +8,7 @@ from rootsage import agent
 from rootsage.case import DATA_ROOT, load_case
 from rootsage.evaluate import evaluate
 from rootsage.knowledge import ROOT, Document, _benchmark_runbook, _own_runbook, load_documents, load_split
-from rootsage.llm import ChatClient
+from rootsage.llm import ChatClient, LLMError
 from rootsage.retriever import EmbeddingCache, Retriever, fuse, tokenize
 from rootsage.signals import clean, error_lines, failing_now, fingerprint
 from rootsage.taxonomy import ROOT_CAUSES
@@ -199,3 +199,33 @@ def test_client_survives_a_long_busy_period_and_a_timeout(monkeypatch):
     client.on_wait = messages.append
     assert client._post("x", {}, 0) == {"ok": 1}
     assert max(waits) == 60 and len(messages) == 8
+
+
+def _refuse(monkeypatch, window):
+    """Answer every request like Gemini does when a free limit is reached."""
+    body = json.dumps([{"error": {"code": 429, "message": "You exceeded your current quota", "details": [
+        {"violations": [{"quotaId": f"GenerateRequests{window}PerProjectPerModel-FreeTier", "quotaValue": "20"}]},
+        {"retryDelay": "31s"}]}}], indent=2).encode()
+    waits = []
+
+    def urlopen(request, timeout):
+        raise HTTPError("u", 429, "quota", {}, io.BytesIO(body))
+
+    monkeypatch.setattr("rootsage.llm.urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("rootsage.llm.time.sleep", waits.append)
+    monkeypatch.setenv('LLM_MIN_SECONDS', '0')
+    return ChatClient("http://x/v1", "some-model", "k"), waits
+
+
+def test_daily_limit_stops_at_once_with_a_clear_message(monkeypatch):
+    client, waits = _refuse(monkeypatch, "PerDay")
+    with pytest.raises(LLMError, match=r"free limit for some-model \(20 requests\) is used up"):
+        client.chat([], [])
+    assert waits == [] and client.requests == 1
+
+
+def test_minute_limit_waits_as_long_as_the_server_asks(monkeypatch):
+    client, waits = _refuse(monkeypatch, "PerMinute")
+    with pytest.raises(LLMError, match="You exceeded your current quota$"):
+        client.chat([], [])
+    assert set(waits) == {32}

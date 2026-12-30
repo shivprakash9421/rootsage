@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +37,7 @@ class ChatClient:
         # Pause between calls to stay under a free tier's requests-per-minute limit.
         self.min_interval = float(os.getenv("LLM_MIN_SECONDS", "0"))
         self._last_call = 0.0
+        self.requests = 0  # sent so far, to compare with a free daily limit
         self.embed_model = os.getenv("EMBED_MODEL", "")
         self.on_wait: Callable[[str], None] = lambda message: None
 
@@ -63,14 +65,17 @@ class ChatClient:
         )
         for attempt in range(1, MAX_ATTEMPTS + 1):
             self._pace(interval)
+            self.requests += 1
             try:
                 with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                     return json.load(response)
             except urllib.error.HTTPError as error:
-                detail = error.read().decode(errors="replace")[:300]
+                detail = error.read().decode(errors="replace")
+                if error.code == 429 and "PerDay" in detail:
+                    raise LLMError(_daily_limit(body["model"], detail)) from error
                 if error.code not in RETRY_STATUS or attempt == MAX_ATTEMPTS:
-                    raise LLMError(f"Model API returned {error.code}: {detail}") from error
-                delay = self._delay(error.headers.get("Retry-After"), attempt)
+                    raise LLMError(f"Model API returned {error.code}: {_message(detail)}") from error
+                delay = self._delay(error.headers.get("Retry-After") or _retry_hint(detail), attempt)
                 self.on_wait(f"API is busy ({error.code}), trying again in {delay:.0f} s")
                 time.sleep(delay)
             except TimeoutError as error:
@@ -95,3 +100,26 @@ class ChatClient:
         if retry_after and retry_after.isdigit():
             return min(int(retry_after), MAX_DELAY)
         return min(5 * 2 ** (attempt - 1), MAX_DELAY)
+
+
+def _message(detail: str) -> str:
+    """The readable part of an error reply. Gemini wraps it in a list."""
+    try:
+        reply = json.loads(detail)
+        reply = reply[0] if isinstance(reply, list) else reply
+        return reply["error"]["message"][:700]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return detail[:700]
+
+
+def _retry_hint(detail: str) -> str | None:
+    """Gemini puts the waiting time in the body: "retryDelay": "31s"."""
+    found = re.search(r'"retryDelay":\s*"(\d+)', detail)
+    return str(int(found[1]) + 1) if found else None
+
+
+def _daily_limit(model: str, detail: str) -> str:
+    found = re.search(r'"quotaValue":\s*"?(\d+)', detail) or re.search(r"limit: (\d+)", detail)
+    size = f" ({found[1]} requests)" if found else ""
+    return (f"Today's free limit for {model}{size} is used up. Waiting a few minutes will not help. "
+            "It resets at midnight US Pacific time. Each model has its own limit, so --model can pick another one.")
