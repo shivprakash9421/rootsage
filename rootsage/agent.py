@@ -1,16 +1,24 @@
-"""Single LLM agent: think, call a tool, read the result, repeat (ReAct)."""
+"""Single LLM agent: think, call a tool, read the result, repeat (ReAct).
+
+With a retriever it can also look things up in runbooks and past incidents.
+What it finds there is a hint. Only evidence from this incident counts as proof.
+"""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Protocol
 
 from .result import Result
+from .retriever import Retriever
 from .taxonomy import ROOT_CAUSES
 from .tools import Toolbox, ToolError, clip
 from .verifier import Citation, Diagnosis, verify
 
 MAX_STEPS = 12
 MAX_REJECTIONS = 2
+HINTS = 3
+HINT_CHARS = 1800
 
 NO_ARGS = ("list_pods", "list_deployments", "get_alerts")
 SERVICE_ARG = ("describe_pod", "get_error_logs", "get_app_yaml", "get_dependencies")
@@ -34,6 +42,16 @@ Possible root causes:
 """ + "\n".join(f"- {name}: {text}" for name, text in ROOT_CAUSES.items())
 
 
+KNOWLEDGE_PROMPT = """
+
+You can also call search_knowledge to look up runbooks and past incidents.
+- Look at the incident first. Then search with the exact error text you found.
+- Results have ids such as K1. They are hints about what usually happens. They
+  may be irrelevant, so check every hint against the raw data of this incident.
+- Never cite a K id. Proof must come from E ids.
+"""
+
+
 class Model(Protocol):
     def chat(self, messages: list[dict], tools: list[dict]) -> dict: ...
 
@@ -43,10 +61,12 @@ def _schema(name: str, description: str, properties: dict) -> dict:
     return {"type": "function", "function": {"name": name, "description": description, "parameters": parameters}}
 
 
-def tool_schemas() -> list[dict]:
+def tool_schemas(with_knowledge: bool = False) -> list[dict]:
     text = {"type": "string"}
     schemas = [_schema(n, getattr(Toolbox, n).__doc__, {}) for n in NO_ARGS]
     schemas += [_schema(n, getattr(Toolbox, n).__doc__, {"service": text}) for n in SERVICE_ARG]
+    if with_knowledge:
+        schemas.append(_schema("search_knowledge", "Search runbooks and past incidents by symptom or error text.", {"query": text}))
     citation = {"type": "object", "properties": {"evidence_id": text, "quote": text}, "required": ["evidence_id", "quote"]}
     schemas.append(_schema("submit_diagnosis", "Submit the root cause with proof.", {
         "component": text,
@@ -63,14 +83,35 @@ def _to_diagnosis(args: dict) -> Diagnosis:
     return Diagnosis(str(args["component"]), str(args["root_cause"]), str(args["explanation"]), citations)
 
 
-def investigate(box: Toolbox, model: Model, max_steps: int = MAX_STEPS) -> Result:
+def _search(knowledge: Retriever, query: str, box: Toolbox, result: Result) -> str:
+    hits = knowledge.search(query, HINTS, exclude=box.incident.case_id)
+    parts = []
+    for hit in hits:
+        result.retrieved.append(hit.document.id)
+        parts.append(f"[K{len(result.retrieved)}] {hit.document.title}\n{clip(hit.document.text, HINT_CHARS)}")
+    return "Hints only, not evidence.\n\n" + "\n\n".join(parts) if parts else "Nothing relevant found."
+
+
+def investigate(
+    box: Toolbox,
+    model: Model,
+    max_steps: int = MAX_STEPS,
+    knowledge: Retriever | None = None,
+    on_step: Callable[[str], None] = lambda text: None,
+) -> Result:
     result = Result(None)
+
+    def step(text: str) -> None:
+        result.steps.append(text)
+        on_step(text)
+
+    tools = tool_schemas(knowledge is not None)
     messages: list[dict] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": SYSTEM_PROMPT + (KNOWLEDGE_PROMPT if knowledge else "")},
         {"role": "user", "content": f"Namespace: {box.incident.namespace}\nSymptom: {box.incident.symptom}"},
     ]
     for _ in range(max_steps):
-        reply = model.chat(messages, tool_schemas())
+        reply = model.chat(messages, tools)
         calls = reply.get("tool_calls") or []
         messages.append({"role": "assistant", "content": reply.get("content") or "", **({"tool_calls": calls} if calls else {})})
         if not calls:
@@ -91,14 +132,19 @@ def investigate(box: Toolbox, model: Model, max_steps: int = MAX_STEPS) -> Resul
                         result.diagnosis = diagnosis
                         return result
                     result.rejected.append("; ".join(verdict.problems))
+                    on_step(f"REJECTED {result.rejected[-1]}")
                     if len(result.rejected) >= MAX_REJECTIONS:
                         result.escalation_reason = f"Diagnosis failed verification: {result.rejected[-1]}"
                         return result
                     answer = "REJECTED: " + result.rejected[-1] + " Fix the proof, investigate more, or escalate."
                 elif name in NO_ARGS or name in SERVICE_ARG:
                     evidence = getattr(box, name)(**({"service": str(args["service"])} if name in SERVICE_ARG else {}))
-                    result.steps.append(f"{evidence.id} {name}({evidence.args.get('service', '')})")
+                    step(f"{evidence.id} {name}({evidence.args.get('service', '')})")
                     answer = f"[{evidence.id}]\n{clip(evidence.output)}"
+                elif name == "search_knowledge" and knowledge:
+                    query, first = str(args["query"]), len(result.retrieved)
+                    answer = _search(knowledge, query, box, result)
+                    step(f"search_knowledge({' '.join(query.split())[:80]!r}) -> {', '.join(result.retrieved[first:]) or 'nothing'}")
                 else:
                     answer = f"Unknown tool '{name}'."
             except ToolError as error:

@@ -6,8 +6,8 @@ import os
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 5
@@ -34,32 +34,51 @@ class ChatClient:
         # Pause between calls to stay under a free tier's requests-per-minute limit.
         self.min_interval = float(os.getenv("LLM_MIN_SECONDS", "0"))
         self._last_call = 0.0
+        self.embed_model = os.getenv("EMBED_MODEL", "")
+        self.on_wait: Callable[[str], None] = lambda message: None
 
     def chat(self, messages: list[dict], tools: list[dict]) -> dict:
         body = {"model": self.model, "messages": messages, "tools": tools, "temperature": 0}
+        reply = self._post("chat/completions", body, self.min_interval)
+        try:
+            return reply["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as error:
+            raise LLMError("Model API sent an unexpected response.") from error
+
+    def embed(self, text: str) -> list[float]:
+        """Turn one text into a vector. Embedding limits are higher, so a short pause is enough."""
+        reply = self._post("embeddings", {"model": self.embed_model, "input": text}, min(self.min_interval, 0.7))
+        try:
+            return [float(x) for x in reply["data"][0]["embedding"]]
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            raise LLMError("Embedding API sent an unexpected response.") from error
+
+    def _post(self, path: str, body: dict, interval: float) -> dict:
         request = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
+            f"{self.base_url}/{path}",
             data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"},
         )
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            self._pace()
+            self._pace(interval)
             try:
                 with urllib.request.urlopen(request, timeout=600) as response:
-                    return json.load(response)["choices"][0]["message"]
+                    return json.load(response)
             except urllib.error.HTTPError as error:
                 detail = error.read().decode(errors="replace")[:300]
                 if error.code not in RETRY_STATUS or attempt == MAX_ATTEMPTS:
                     raise LLMError(f"Model API returned {error.code}: {detail}") from error
-                time.sleep(self._delay(error.headers.get("Retry-After"), attempt))
+                delay = self._delay(error.headers.get("Retry-After"), attempt)
+                self.on_wait(f"API is busy ({error.code}), trying again in {delay:.0f} s")
+                time.sleep(delay)
             except (urllib.error.URLError, TimeoutError) as error:
                 raise LLMError(f"Cannot reach the model at {self.base_url}: {error}") from error
-            except (KeyError, IndexError, TypeError, ValueError) as error:
+            except ValueError as error:
                 raise LLMError("Model API sent an unexpected response.") from error
         raise LLMError("No response from the model API.")
 
-    def _pace(self) -> None:
-        wait = self._last_call + self.min_interval - time.monotonic()
+    def _pace(self, interval: float) -> None:
+        wait = self._last_call + interval - time.monotonic()
         if self._last_call and wait > 0:
             time.sleep(wait)
         self._last_call = time.monotonic()

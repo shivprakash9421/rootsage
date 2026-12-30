@@ -3,52 +3,102 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
 from . import agent, rules
-from .case import list_cases, load_case
-from .evaluate import evaluate
+from .case import DATA_ROOT, list_cases, load_case
+from .evaluate import evaluate, score_retrieval
+from .knowledge import SOURCES, load_documents, load_split
 from .llm import ChatClient, LLMError
+from .retriever import METHODS, EmbeddingCache, Retriever
 from .tools import Toolbox
 
 
-def pick(engine: str):
-    if engine == "rules":
+def show(text: str) -> None:
+    print(text, flush=True)
+
+
+def embedder(client: ChatClient):
+    if not client.embed_model:
+        return None
+    return EmbeddingCache(client.embed, client.embed_model, DATA_ROOT.parent / "embedding_cache.json")
+
+
+def pick(args, on_step=lambda text: None):
+    if args.engine == "rules":
+        if args.rag != "off":
+            raise LLMError("--rag needs --engine llm")
         return rules.investigate
     client = ChatClient()
-    return lambda box: agent.investigate(box, client)
+    client.on_wait = lambda message: show(f"  ... {message}")
+    knowledge = None
+    if args.rag != "off":
+        knowledge = Retriever(load_documents(args.rag), embedder(client))
+        show(f"Knowledge  {len(knowledge.documents)} documents, {knowledge.method} search")
+    return lambda box: agent.investigate(box, client, knowledge=knowledge, on_step=on_step)
 
 
 def investigate(args) -> None:
     incident, truth = load_case(args.case)
-    print(f"Incident   {incident.case_id}\nSymptom    {incident.symptom}\n\nInvestigation")
-    result = pick(args.engine)(Toolbox(incident))
-    for step in result.steps:
-        print(f"  {step}")
-    for problem in result.rejected:
-        print(f"  REJECTED {problem}")
+    show(f"Incident   {incident.case_id}\nSymptom    {incident.symptom}")
+    start, live = time.monotonic(), args.engine == "llm"
+    investigator = pick(args, lambda text: show(f"  {time.monotonic() - start:4.0f}s  {text}"))
+    show("\nInvestigation")
+    if live:
+        show("  asking the model, each step appears as it happens")
+    result = investigator(Toolbox(incident))
+    if not live:
+        for step in result.steps:
+            show(f"  {step}")
     if d := result.diagnosis:
-        print(f"\nROOT CAUSE {d.component}: {d.root_cause}\n           {d.explanation}\n\nProof (checked against raw data)")
+        show(f"\nROOT CAUSE {d.component}: {d.root_cause}\n           {d.explanation}\n\nProof (checked against raw data)")
         for c in d.citations:
-            print(f"  [{c.evidence_id}] {' '.join(c.quote.split())[:200]}")
+            show(f"  [{c.evidence_id}] {' '.join(c.quote.split())[:200]}")
     else:
-        print(f"\nESCALATED TO HUMAN\n           {result.escalation_reason}")
+        show(f"\nESCALATED TO HUMAN\n           {result.escalation_reason}")
     if args.show_answer:
-        print(f"\nExpected   {truth.component}: {truth.root_cause}")
+        show(f"\nExpected   {truth.component}: {truth.root_cause}")
 
 
 def run_eval(args) -> None:
-    cases = list_cases(args.system)[: args.limit]
-    score, rows = evaluate(cases, pick(args.engine))
-    for row in rows:
-        if args.verbose or row["outcome"] == "wrong":
-            print(f"{row['outcome']:<10} {row['case']:<26} expected {row['expected']} | got {row['answer']}")
-    print(f"\nEngine: {args.engine}   System: {args.system}\n{score.report()}")
+    name = args.split or args.system
+    cases = load_split()[args.split] if args.split else list_cases(args.system)
+    cases = cases[args.skip:][: args.limit]
+    done = 0
+
+    def on_case(row: dict) -> None:
+        nonlocal done
+        done += 1
+        if args.engine == "llm" or args.verbose or row["outcome"] == "wrong":
+            show(f"{done:>3}/{len(cases)} {row['outcome']:<10} {row['case']:<26} expected {row['expected']} | got {row['answer']}")
+
+    score, rows = evaluate(cases, pick(args), on_case)
+    show(f"\nEngine: {args.engine}   Knowledge: {args.rag}   Cases: {name}\n{score.report()}")
     Path("runs").mkdir(exist_ok=True)
-    out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.system}.json"
-    out.write_text(json.dumps({"score": vars(score), "cases": rows}, indent=2), encoding="utf-8")
-    print(f"\nSaved {out}")
+    out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}-{name}.json"
+    out.write_text(json.dumps({"rag": args.rag, "score": vars(score), "cases": rows}, indent=2), encoding="utf-8")
+    show(f"\nSaved {out}")
+
+
+def search(args) -> None:
+    retriever = Retriever(load_documents(args.rag), embedder(ChatClient()))
+    show(f"{len(retriever.documents)} documents, {retriever.method} search\n")
+    for n, hit in enumerate(retriever.search(args.query, args.top), 1):
+        show(f"{n}. {hit.document.title}   [{hit.document.id}]\n   {' '.join(hit.document.text.split())[:220]}...\n")
+
+
+def run_retrieval(args) -> None:
+    cases, embed = load_split()[args.split], embedder(ChatClient())
+    show(f"{len(cases)} {args.split} cases\n\n{'knowledge':<10} {'method':<8} {'hit@1':>7} {'hit@3':>7} {'mrr':>6}")
+    for source in SOURCES:
+        documents = load_documents(source)
+        for method in METHODS if embed else ("keyword",):
+            s = score_retrieval(cases, Retriever(documents, embed, method))
+            show(f"{source:<10} {method:<8} {s['hit@1']:>7.1%} {s['hit@3']:>7.1%} {s['mrr']:>6.2f}")
+    if not embed:
+        show("\nOnly keyword search was scored. Set EMBED_MODEL in .env to add vector and hybrid.")
 
 
 def main() -> int:
@@ -64,12 +114,26 @@ def main() -> int:
 
     many = commands.add_parser("eval", help="score many incidents")
     many.add_argument("--system", choices=["boutique", "trainticket"], default="boutique")
+    many.add_argument("--split", choices=["dev", "test"], help="use a frozen split instead of --system")
     many.add_argument("--limit", type=int)
+    many.add_argument("--skip", type=int, default=0, help="continue after cases that are already done")
     many.add_argument("--verbose", action="store_true")
     many.set_defaults(run=run_eval)
 
     for command in (one, many):
         command.add_argument("--engine", choices=["rules", "llm"], default="rules")
+        command.add_argument("--rag", choices=["off", *SOURCES], default="off", help="knowledge the LLM agent may search")
+
+    find = commands.add_parser("search", help="try the knowledge search by hand")
+    find.add_argument("query")
+    find.add_argument("--rag", choices=SOURCES, default="all")
+    find.add_argument("--top", type=int, default=3)
+    find.set_defaults(run=search)
+
+    check = commands.add_parser("retrieval", help="score the search itself, without an LLM")
+    check.add_argument("--split", choices=["dev", "test"], default="dev")
+    check.set_defaults(run=run_retrieval)
+
     args = parser.parse_args()
     try:
         args.run(args)

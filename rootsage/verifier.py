@@ -56,6 +56,9 @@ def verify(diagnosis: Diagnosis, store: EvidenceStore) -> Verdict:
 
     about_component = False
     for citation in diagnosis.citations:
+        if citation.evidence_id.startswith("K"):
+            verdict.problems.append(f"{citation.evidence_id} is general knowledge, not proof from this incident. Cite E ids.")
+            continue
         evidence = store.items.get(citation.evidence_id)
         if evidence is None:
             verdict.problems.append(f"{citation.evidence_id} does not exist.")

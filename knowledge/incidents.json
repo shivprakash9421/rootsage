@@ -1,0 +1,146 @@
+[
+ {
+  "id": "incident/boutique/runtime/27",
+  "signals": "Pod is ContainerCreating, not ready (0/1), no restarts\nLiveness: grpc <pod>:50051 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:50051 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning FailedCreatePodSandBox kubelet Failed to create pod sandbox: rpc error: code = Unknown desc = failed to create containerd task: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: container init was OOM-killed (memory limit too low?): unknown\nError: Error from server (BadRequest): container \"server\" in pod \"<service>\" is waiting to start: ContainerCreating",
+  "root_cause": "container_memory_limit_too_low",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/3",
+  "signals": "Many services are failing at the same time (14)\nPod is CrashLoopBackOff, not ready (0/1), restarting\nReadiness: tcp-socket :12032 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLNonTransientConnectionException: Too many connections\n java.sql.SQLNonTransientConnectionException: Too many connections\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\nReadiness: tcp-socket :19001 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLNonTransientConnectionException: Too many connections\n java.sql.SQLNonTransientConnectionException: Too many connections\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\nReadiness: tcp-socket :16579 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLNonTransientConnectionException: Too many connections\n java.sql.SQLNonTransientConnectionException: Too many connections\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.",
+  "root_cause": "db_connection_exhaustion",
+  "where": "the shared database"
+ },
+ {
+  "id": "incident/trainticket/runtime/8",
+  "signals": "All pods look healthy but requests fail\n ERROR 1 --- [io-18673-exec-8] o.a.c.c.C. ... ttpServerErrorException$InternalServerError: 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"] with root cause\n org.springframework.web.client.HttpServerErrorException$InternalServerError: 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"\n ERROR 1 --- [io-14568-exec-9] preserve.service.PreserveServiceImpl : [preserve][Step 3][Check tickets num][Search For Trip Detail Information error][TripId: G1234, message: getTickets failed]\n ERROR 1 --- [o-14568-exec-10] preserve.service.PreserveServiceImpl : [preserve][Step 3][Check tickets num][Search For Trip Detail Information error][TripId: D1345, message: getTickets failed]\n ERROR 1 --- [io-18885-exec-8] cancel.controller.CancelController : 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"\n ERROR 1 --- [o-18885-exec-10] cancel.controller.CancelController : 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"\n WARN 1 --- [io-12031-exec-2] o.h.engine.jdbc.spi.SqlExceptionHelper : SQL Error: 1290, SQLState: HY000\n ERROR 1 --- [io-12031-exec-2] o.h.engine.jdbc.spi.SqlExceptionHelper : The MySQL server is running with the --read-only option so it cannot execute this statement",
+  "root_cause": "db_readonly_mode",
+  "where": "the shared database"
+ },
+ {
+  "id": "incident/trainticket/runtime/19",
+  "signals": "Deployment shows READY 0/0 and has no pod",
+  "root_cause": "deployment_zero_replicas",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/11",
+  "signals": "Pod is Running, ready (1/1), restarting\nLiveness: grpc <pod>:7001 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:7000 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Liveness probe failed: timeout: failed to connect service \"<ip>:7001\" within 1s: context deadline exceeded",
+  "root_cause": "liveness_probe_incorrect_port",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/3",
+  "signals": "Pod is Running, ready (1/1), restarting\nLiveness: http-get http://:7000/ delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:7000 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Liveness probe failed: Get \"http://<ip>:7000/\": net/http: HTTP/1.x transport connection broken: malformed HTTP response",
+  "root_cause": "liveness_probe_incorrect_protocol",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/18",
+  "signals": "Pod is Running, ready (1/1), restarting\nLiveness: grpc <pod>:7000 delay=1s timeout=1s period=1s #success=1 #failure=1\nReadiness: grpc <pod>:7000 delay=0s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Readiness probe failed: timeout: failed to connect service \"<ip>:7000\" within 1s: context deadline exceeded\nWarning Unhealthy kubelet Liveness probe failed: timeout: failed to connect service \"<ip>:7000\" within 1s: context deadline exceeded\nWarning BackOff kubelet Back-off restarting failed container server in pod <service>_boutique(<id>)",
+  "root_cause": "liveness_probe_incorrect_timing",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/44",
+  "signals": "Pod is CrashLoopBackOff, not ready (0/1), restarting\nReadiness: tcp-socket :19001 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLException: Access denied for user 'ts'@'<ip>' (using password: YES)\n java.sql.SQLException: Access denied for user 'ts'@'<ip>' (using password: YES)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.",
+  "root_cause": "mysql_invalid_credentials",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/73",
+  "signals": "Pod is CrashLoopBackOff, not ready (0/1), restarting\nReadiness: tcp-socket :12345 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure\n Caused by: com.mysql.cj.exceptions.CJCommunicationsException: Communications link failure\n Caused by: java.net.ConnectException: Connection refused (Connection refused)",
+  "root_cause": "mysql_invalid_port",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/40",
+  "signals": "Pod is Running, not ready (0/1), no restarts\nLiveness: grpc <pod>:5050 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:5051 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Readiness probe failed: timeout: failed to connect service \"<ip>:5051\" within 1s: context deadline exceeded",
+  "root_cause": "readiness_probe_incorrect_port",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/33",
+  "signals": "Pod is Running, not ready (0/1), no restarts\nLiveness: grpc <pod>:7000 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: http-get http://:7000/ delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Readiness probe failed: Get \"http://<ip>:7000/\": net/http: HTTP/1.x transport connection broken: malformed HTTP response",
+  "root_cause": "readiness_probe_incorrect_protocol",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/85",
+  "signals": "Pod is Running, not ready (1/2), restarting\nReadiness: http-get http://:15020/app-health/<service>/readyz delay=60s timeout=5s period=10s #success=1 #failure=3\nReadiness: http-get http://:15021/healthz/ready delay=0s timeout=3s period=15s #success=1 #failure=4\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n WARN 1 --- [ main] ConfigServletWebServerApplicationContext : Exc ... springframework.context.ApplicationContextException: Failed to start bean 'webServerStartStop'; nested exception is org.springframework.boot.web.server.PortInUseException: Port 18673 is already in use",
+  "root_cause": "service_sidecar_port_conflict",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/29",
+  "signals": "Pod is ContainerCreating, not ready (0/1), no restarts\nLiveness: tcp-socket :6379 delay=5s timeout=1s period=5s #success=1 #failure=3\nReadiness: tcp-socket :6379 delay=5s timeout=1s period=5s #success=1 #failure=3\nWarning FailedCreatePodSandBox kubelet Failed to create pod sandbox: rpc error: code = Unknown desc = failed to create containerd task: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: container init was OOM-killed (memory limit too low?): unknown",
+  "root_cause": "container_memory_limit_too_low",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/5",
+  "signals": "Many services are failing at the same time (11)\nPod is Error, not ready (0/1), restarting\nReadiness: tcp-socket :11178 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLNonTransientConnectionException: Too many connections\n java.sql.SQLNonTransientConnectionException: Too many connections\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\nReadiness: tcp-socket :11188 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLNonTransientConnectionException: Too many connections\n java.sql.SQLNonTransientConnectionException: Too many connections\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\nReadiness: tcp-socket :18855 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n java.sql.SQLNonTransientConnectionException: Too many connections\n java.sql.SQLNonTransientConnectionException: Too many connections\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.",
+  "root_cause": "db_connection_exhaustion",
+  "where": "the shared database"
+ },
+ {
+  "id": "incident/trainticket/runtime/14",
+  "signals": "All pods look healthy but requests fail\n ERROR 1 --- [io-18673-exec-8] o.a.c.c.C. ... ttpServerErrorException$InternalServerError: 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"] with root cause\n org.springframework.web.client.HttpServerErrorException$InternalServerError: 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"\n ERROR 1 --- [io-14568-exec-2] preserve.service.PreserveServiceImpl : [preserve][Step 3][Check tickets num][Search For Trip Detail Information error][TripId: G1237, message: getTickets failed]\n ERROR 1 --- [io-14568-exec-1] preserve.service.PreserveServiceImpl : [preserve][Step 3][Check tickets num][Search For Trip Detail Information error][TripId: D1345, message: getTickets failed]\n ERROR 1 --- [io-18885-exec-7] cancel.controller.CancelController : 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"\n ERROR 1 --- [o-18885-exec-10] cancel.controller.CancelController : 500 : \"{\"timestamp\":\"\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"<url>\"}\"\n WARN 1 --- [io-12031-exec-9] o.h.engine.jdbc.spi.SqlExceptionHelper : SQL Error: 1290, SQLState: HY000\n ERROR 1 --- [io-12031-exec-9] o.h.engine.jdbc.spi.SqlExceptionHelper : The MySQL server is running with the --read-only option so it cannot execute this statement",
+  "root_cause": "db_readonly_mode",
+  "where": "the shared database"
+ },
+ {
+  "id": "incident/trainticket/runtime/27",
+  "signals": "Deployment shows READY 0/0 and has no pod",
+  "root_cause": "deployment_zero_replicas",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/16",
+  "signals": "Pod is Running, ready (1/1), restarting\nLiveness: grpc <pod>:50052 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:50051 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Liveness probe failed: timeout: failed to connect service \"<ip>:50052\" within 1s: context deadline exceeded",
+  "root_cause": "liveness_probe_incorrect_port",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/7",
+  "signals": "Pod is Running, ready (1/1), restarting\nLiveness: http-get http://:8080/ delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:8080 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Liveness probe failed: Get \"http://<ip>:8080/\": net/http: HTTP/1.x transport connection broken: malformed HTTP response",
+  "root_cause": "liveness_probe_incorrect_protocol",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/19",
+  "signals": "Pod is CrashLoopBackOff, not ready (0/1), restarting\nLiveness: grpc <pod>:8080 delay=1s timeout=1s period=1s #success=1 #failure=1\nReadiness: grpc <pod>:8080 delay=0s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Liveness probe failed: timeout: failed to connect service \"<ip>:8080\" within 1s: context deadline exceeded\nWarning Unhealthy kubelet Readiness probe failed: timeout: failed to connect service \"<ip>:8080\" within 1s: context deadline exceeded\nWarning BackOff kubelet Back-off restarting failed container server in pod <service>_boutique(<id>)",
+  "root_cause": "liveness_probe_incorrect_timing",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/56",
+  "signals": "Pod is CrashLoopBackOff, not ready (0/1), restarting\nReadiness: tcp-socket :16101 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n pymysql.err.OperationalError: (1045, \"Access denied for user 'ts'@'<ip>' (using password: YES)\")\npymysql.err.OperationalError: (1045, \"Access denied for user 'ts'@'<ip>' (using password: YES)\")",
+  "root_cause": "mysql_invalid_credentials",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/75",
+  "signals": "Pod is CrashLoopBackOff, not ready (0/1), restarting\nReadiness: tcp-socket :14567 delay=60s timeout=5s period=10s #success=1 #failure=3\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n ERROR 1 --- [ main] com.zaxxer.hikari.pool.HikariPool : HikariPool-1 - Exception during pool initialization.\n com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure\n Caused by: com.mysql.cj.exceptions.CJCommunicationsException: Communications link failure\n Caused by: java.net.ConnectException: Connection refused (Connection refused)",
+  "root_cause": "mysql_invalid_port",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/43",
+  "signals": "Pod is Running, not ready (0/1), no restarts\nLiveness: grpc <pod>:3550 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: grpc <pod>:3551 delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Readiness probe failed: timeout: failed to connect service \"<ip>:3551\" within 1s: context deadline exceeded",
+  "root_cause": "readiness_probe_incorrect_port",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/boutique/runtime/38",
+  "signals": "Pod is Running, not ready (0/1), no restarts\nLiveness: grpc <pod>:50051 delay=5s timeout=1s period=10s #success=1 #failure=3\nReadiness: http-get http://:50051/ delay=5s timeout=1s period=10s #success=1 #failure=3\nWarning Unhealthy kubelet Readiness probe failed: Get \"http://<ip>:50051/\": net/http: HTTP/1.x transport connection broken: malformed HTTP response",
+  "root_cause": "readiness_probe_incorrect_protocol",
+  "where": "the failing service itself"
+ },
+ {
+  "id": "incident/trainticket/runtime/92",
+  "signals": "Pod is Running, not ready (1/2), restarting\nReadiness: http-get http://:15020/app-health/<service>/readyz delay=60s timeout=5s period=10s #success=1 #failure=3\nReadiness: http-get http://:15021/healthz/ready delay=0s timeout=3s period=15s #success=1 #failure=4\nWarning BackOff kubelet Back-off restarting failed container <service> in pod <service>_train-ticket(<id>)\n WARN 1 --- [ main] ConfigServletWebServerApplicationContext : Exc ... springframework.context.ApplicationContextException: Failed to start bean 'webServerStartStop'; nested exception is org.springframework.boot.web.server.PortInUseException: Port 11188 is already in use",
+  "root_cause": "service_sidecar_port_conflict",
+  "where": "the failing service itself"
+ }
+]

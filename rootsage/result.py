@@ -13,6 +13,7 @@ class Result:
     escalation_reason: str = ""
     steps: list[str] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)
+    retrieved: list[str] = field(default_factory=list)  # knowledge the agent looked up
 
     @property
     def escalated(self) -> bool:

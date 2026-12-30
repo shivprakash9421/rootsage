@@ -4,7 +4,7 @@ Evidence-verified root cause analysis for Kubernetes incidents.
 
 When a cloud application fails, RootSage inspects pods, events, logs and configuration, then reports the root cause **with proof that code has checked against the raw data**. If the proof is missing, it hands the incident to a human instead of guessing.
 
-> Status: Level 1 of 6. Work in progress.
+> Status: Level 2 of 6. Work in progress.
 
 ## How it works
 
@@ -12,6 +12,7 @@ When a cloud application fails, RootSage inspects pods, events, logs and configu
 flowchart LR
     A[Incident snapshot] --> B[Investigator: rules or LLM agent]
     B <--> C[Read-only tools]
+    B <-. hints, never proof .-> K[(Runbooks and past incidents)]
     C --> D[(Evidence store: E1, E2, ...)]
     B --> E{Verifier}
     D --> E
@@ -22,6 +23,7 @@ flowchart LR
 - **Tools** replay recorded incidents, so no live cluster is needed and every run sees the same data.
 - **Evidence store** gives each tool result an id that a diagnosis must cite.
 - **Verifier** is plain Python. It rejects quotes that do not exist in the cited result.
+- **Knowledge search (RAG)** lets the agent look up runbooks and past incidents by keyword (BM25), embeddings, or both. Results are hints: the verifier refuses them as proof.
 - **Investigators** are interchangeable: a rule-based baseline and a single LLM agent.
 
 ## Quick start
@@ -41,6 +43,14 @@ Works with any OpenAI-compatible API that supports tool calling. Copy `.env.exam
 ```bash
 python -m rootsage investigate boutique/runtime/9 --engine llm --show-answer
 python -m rootsage eval --engine llm --system boutique --limit 5
+```
+
+Give the agent knowledge with `--rag runbooks` or `--rag all` (adds past incidents), and try the search by hand:
+
+```bash
+python -m rootsage investigate trainticket/runtime/84 --engine llm --rag runbooks --show-answer
+python -m rootsage search "cannot log in to database"
+python -m rootsage retrieval --split dev
 ```
 
 - **Gemini API** is quick to set up and has a free tier. Prompts leave your machine, so use it only with public data such as this benchmark.
@@ -64,15 +74,25 @@ Rule-based baseline on the runtime faults of [Cloud-OpsBench](https://github.com
 
 The rules do not transfer. Train-Ticket has different faults, such as database and port conflicts, and none of the rules cover them. This is the gap the LLM agent has to close. LLM results are not measured yet.
 
+**Retrieval quality**, keyword search on 93 held-out cases, without an LLM:
+
+| Knowledge | hit@1 | hit@3 | MRR |
+|---|---:|---:|---:|
+| Runbooks | 84.9% | 91.4% | 0.88 |
+| Runbooks + 24 past incidents | 90.3% | 97.8% | 0.93 |
+
+The second row is optimistic: 80 of the 93 cases show the same abnormal wording as a remembered incident, because the benchmark repeats each fault on many services. Details are in [docs/level-2.md](docs/level-2.md).
+
 ## Known limitations
 
 - The verifier proves that a quote is real, not that it is enough. In `trainticket/runtime/81` the readiness probe really did fail, but the cause was a sidecar holding the port.
+- Keyword search confuses liveness and readiness runbooks, which share most words.
 - Only the 12 runtime root causes are covered, out of 57 in the benchmark.
 
 ## Roadmap
 
-1. **Baseline, tools, single agent, verifier** (this version)
-2. RAG over runbooks and past incidents
+1. Baseline, tools, single agent, verifier
+2. **RAG over runbooks and past incidents** (this version)
 3. Multi-agent workflow with LangGraph, and tools served over MCP
 4. Challenger agent that looks for evidence against the diagnosis
 5. Full evaluation: accuracy, confidently wrong rate, cost, latency
