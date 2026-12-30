@@ -11,12 +11,13 @@ from typing import Protocol
 
 from .result import Result
 from .retriever import Retriever
+from .signals import error_lines
 from .taxonomy import ROOT_CAUSES
-from .tools import Toolbox, ToolError, clip
+from .tools import Toolbox, ToolError, clip, service_of
 from .verifier import Citation, Diagnosis, verify
 
 MAX_STEPS = 12
-MAX_REJECTIONS = 2
+MAX_REJECTIONS = 3
 HINTS = 3
 HINT_CHARS = 1800
 
@@ -80,7 +81,23 @@ def tool_schemas(with_knowledge: bool = False) -> list[dict]:
 
 def _to_diagnosis(args: dict) -> Diagnosis:
     citations = tuple(Citation(str(c["evidence_id"]), str(c["quote"])) for c in args["citations"])
-    return Diagnosis(str(args["component"]), str(args["root_cause"]), str(args["explanation"]), citations)
+    return Diagnosis(service_of(str(args["component"])), str(args["root_cause"]), str(args["explanation"]), citations)
+
+
+def _unread_errors(box: Toolbox, diagnosis: Diagnosis) -> str:
+    """A failing probe is often only a side effect, so the logs must be read before a probe is blamed."""
+    service = diagnosis.component
+    read = any(e.tool == "get_error_logs" and e.args.get("service") == service for e in box.evidence.items.values())
+    if "_probe_" not in diagnosis.root_cause or read:
+        return ""
+    try:
+        evidence = box.get_error_logs(service)
+    except ToolError:
+        return ""
+    if not error_lines(evidence.output):
+        return ""
+    return (f"NOT YET ACCEPTED: you blame a probe but did not read the logs of {service}. Here they are. Decide whether "
+            f"the probe is the cause or a side effect, then submit again.\n[{evidence.id}]\n{clip(evidence.output)}")
 
 
 def _search(knowledge: Retriever, query: str, box: Toolbox, result: Result) -> str:
@@ -100,6 +117,7 @@ def investigate(
     on_step: Callable[[str], None] = lambda text: None,
 ) -> Result:
     result = Result(None)
+    refused: tuple[str, int] | None = None  # component and amount of evidence at the last refusal
 
     def step(text: str) -> None:
         result.steps.append(text)
@@ -128,17 +146,28 @@ def investigate(
                 if name == "submit_diagnosis":
                     diagnosis = _to_diagnosis(args)
                     verdict = verify(diagnosis, box.evidence)
+                    if refused and diagnosis.component != refused[0] and len(box.evidence.items) == refused[1]:
+                        verdict.problems.append(
+                            f"You changed the blame from '{refused[0]}' to '{diagnosis.component}' without new evidence. "
+                            "A refusal means that the proof was weak, not that the component was wrong.")
+                    unread = _unread_errors(box, diagnosis) if verdict.accepted else ""
+                    if unread:
+                        step(f"E{len(box.evidence.items)} get_error_logs({diagnosis.component}) added by code before a probe is blamed")
+                        messages.append({"role": "tool", "tool_call_id": call.get("id", name), "content": unread})
+                        continue
                     if verdict.accepted:
                         result.diagnosis = diagnosis
                         return result
-                    result.rejected.append("; ".join(verdict.problems))
+                    refused = refused if refused and refused[1] == len(box.evidence.items) else (
+                        diagnosis.component, len(box.evidence.items))
+                    result.rejected.append(f"{diagnosis.component}: {diagnosis.root_cause}: {' '.join(verdict.problems)}")
                     on_step(f"REJECTED {result.rejected[-1]}")
                     if len(result.rejected) >= MAX_REJECTIONS:
                         result.escalation_reason = f"Diagnosis failed verification: {result.rejected[-1]}"
                         return result
                     answer = "REJECTED: " + result.rejected[-1] + " Fix the proof, investigate more, or escalate."
                 elif name in NO_ARGS or name in SERVICE_ARG:
-                    evidence = getattr(box, name)(**({"service": str(args["service"])} if name in SERVICE_ARG else {}))
+                    evidence = getattr(box, name)(**({"service": service_of(str(args["service"]))} if name in SERVICE_ARG else {}))
                     step(f"{evidence.id} {name}({evidence.args.get('service', '')})")
                     answer = f"[{evidence.id}]\n{clip(evidence.output)}"
                 elif name == "search_knowledge" and knowledge:

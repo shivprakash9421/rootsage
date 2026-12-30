@@ -99,8 +99,8 @@ def test_agent_accepts_real_evidence(box):
 
 def test_agent_that_invents_evidence_is_stopped(box):
     fake = submit("Liveness probe failed: port 9999 refused")
-    result = agent.investigate(box, ScriptedModel(*LOOK, fake, fake))
-    assert result.escalated and len(result.rejected) == 2
+    result = agent.investigate(box, ScriptedModel(*LOOK, fake, fake, fake))
+    assert result.escalated and len(result.rejected) == agent.MAX_REJECTIONS
 
 
 def test_agent_can_repair_a_rejected_proof(box):

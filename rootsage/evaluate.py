@@ -68,7 +68,7 @@ def evaluate(
             "case": case_id, "outcome": outcome,
             "expected": f"{truth.component}: {truth.root_cause}",
             "answer": f"{d.component}: {d.root_cause}" if d else result.escalation_reason,
-            "tool_calls": len(result.steps), "rejected": result.rejected, "retrieved": result.retrieved,
+            "tool_calls": len(result.steps), "steps": result.steps, "rejected": result.rejected, "retrieved": result.retrieved,
         })
         on_case(rows[-1])
     return score, rows

@@ -5,14 +5,14 @@ from urllib.error import HTTPError
 import pytest
 
 from rootsage import agent
-from rootsage.case import DATA_ROOT, load_case
+from rootsage.case import DATA_ROOT, Incident, load_case
 from rootsage.evaluate import evaluate
 from rootsage.knowledge import ROOT, Document, _benchmark_runbook, _own_runbook, load_documents, load_split
 from rootsage.llm import ChatClient, LLMError
 from rootsage.retriever import EmbeddingCache, Retriever, fuse, tokenize
 from rootsage.signals import clean, error_lines, failing_now, fingerprint
 from rootsage.taxonomy import ROOT_CAUSES
-from rootsage.tools import Toolbox
+from rootsage.tools import Toolbox, service_of
 from test_rootsage import LOOK, ScriptedModel, box, submit  # noqa: F401
 
 needs_data = pytest.mark.skipif(not (DATA_ROOT / "benchmark").is_dir(), reason="benchmark data not downloaded")
@@ -152,7 +152,7 @@ def test_agent_reads_hints_but_proves_with_evidence(box):  # noqa: F811
 
 def test_a_hint_is_not_accepted_as_proof(box):  # noqa: F811
     cite_hint = submit("PortInUseException: port already in use", "K1")
-    model = ScriptedModel(*LOOK, ("search_knowledge", {"query": "port in use"}), cite_hint, cite_hint)
+    model = ScriptedModel(*LOOK, ("search_knowledge", {"query": "port in use"}), cite_hint, cite_hint, cite_hint)
     result = agent.investigate(box, model, knowledge=Retriever(DOCS))
     assert result.escalated and "not proof from this incident" in result.rejected[0]
 
@@ -229,3 +229,68 @@ def test_minute_limit_waits_as_long_as_the_server_asks(monkeypatch):
     with pytest.raises(LLMError, match="You exceeded your current quota$"):
         client.chat([], [])
     assert set(waits) == {32}
+
+
+# ---- guards added after the first measured runs ----------------------------------
+
+def _shop(logs):
+    pods = ("NAME READY STATUS RESTARTS AGE\npayment-7595dc65b4-ks62n 0/1 Running 3 (1m ago) 5m\n"
+            "mysql-0 1/1 Running 0 5m")
+    cache = {'GetResources:{"resource_type":"pods","name":"","namespace":"shop"}': pods}
+    for service, text in logs.items():
+        cache[f'GetErrorLogs:{{"namespace":"shop","service_name":"{service}"}}'] = text
+    return Toolbox(Incident("t/1", "shop", "Service down.", cache))
+
+
+def _blame(component, cause, evidence_id, quote):
+    return ("submit_diagnosis", {"component": component, "root_cause": cause, "explanation": "x",
+                                 "citations": [{"evidence_id": evidence_id, "quote": quote}]})
+
+
+READ_ONLY = "ERROR server is running with the --read-only option"
+
+
+def test_agent_may_not_switch_blame_only_to_please_the_verifier():
+    shop = _shop({"payment": READ_ONLY})
+    model = ScriptedModel(
+        ("list_pods", {}), ("get_error_logs", {"service": "payment"}),
+        _blame("mysql", "db_readonly_mode", "E2", READ_ONLY),    # right, but the quote does not name mysql
+        _blame("payment", "db_readonly_mode", "E2", READ_ONLY),  # wrong, but the old verifier accepted it
+        _blame("mysql", "db_readonly_mode", "E1", "mysql-0 1/1 Running"))
+    result = agent.investigate(shop, model)
+    assert result.diagnosis.component == "mysql"
+    assert "Open its logs" in result.rejected[0] and "without new evidence" in result.rejected[1]
+
+
+def test_blame_may_change_after_new_evidence():
+    shop = _shop({"payment": READ_ONLY})
+    model = ScriptedModel(
+        ("list_pods", {}), _blame("mysql", "db_readonly_mode", "E1", "payment-7595dc65b4-ks62n 0/1"),
+        ("get_error_logs", {"service": "payment"}), _blame("payment", "mysql_invalid_port", "E2", READ_ONLY))
+    assert agent.investigate(shop, model).diagnosis.component == "payment"
+
+
+def test_pod_names_count_as_their_service():
+    model = ScriptedModel(("list_pods", {}), _blame("mysql-0", "db_readonly_mode", "E1", "mysql-0 1/1 Running"))
+    assert agent.investigate(_shop({}), model).diagnosis.component == "mysql"
+
+
+def test_logs_are_shown_before_a_probe_is_blamed():
+    row = "payment-7595dc65b4-ks62n 0/1 Running"
+    error = "ERROR Port 80 is already in use"
+    model = ScriptedModel(("list_pods", {}), _blame("payment", "readiness_probe_incorrect_port", "E1", row),
+                          _blame("payment", "service_sidecar_port_conflict", "E2", error))
+    result = agent.investigate(_shop({"payment": error}), model)
+    assert result.diagnosis.root_cause == "service_sidecar_port_conflict"
+    assert result.rejected == [] and "added by code" in result.steps[-1]
+
+
+def test_probe_can_be_blamed_at_once_when_the_logs_are_clean():
+    blame = _blame("payment", "readiness_probe_incorrect_port", "E1", "payment-7595dc65b4-ks62n 0/1 Running")
+    assert agent.investigate(_shop({"payment": "[]"}), ScriptedModel(("list_pods", {}), blame)).diagnosis
+
+
+@needs_data
+def test_cleaning_pod_names_never_damages_a_service_name():
+    names = {load_case(c)[1].component for part in load_split().values() for c in part}
+    assert all(service_of(name) == name for name in names)

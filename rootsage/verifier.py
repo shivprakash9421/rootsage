@@ -76,5 +76,8 @@ def verify(diagnosis: Diagnosis, store: EvidenceStore) -> Verdict:
             about_component = True
 
     if diagnosis.citations and not about_component:
-        verdict.problems.append(f"No valid citation is about '{diagnosis.component}'.")
+        verdict.problems.append(
+            f"No valid citation is about '{diagnosis.component}'. Open its logs or description and quote them. If it "
+            "logs nothing itself, quote the error seen by others and also a line that names it, such as its pod row."
+        )
     return verdict
