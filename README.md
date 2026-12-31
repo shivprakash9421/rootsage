@@ -28,7 +28,7 @@ flowchart LR
 
 ## Quick start
 
-Needs Python 3.10+ and Git. The core has no third-party dependencies.
+Needs Python 3.11+ and Git. The core has no third-party dependencies.
 
 ```bash
 python scripts/get_data.py

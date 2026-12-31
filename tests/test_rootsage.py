@@ -8,7 +8,7 @@ from rootsage import agent, rules
 from rootsage.case import GroundTruth, Incident
 from rootsage.evaluate import judge
 from rootsage.llm import ChatClient, LLMError
-from rootsage.tools import Toolbox, ToolError, service_of
+from rootsage.tools import EvidenceStore, Toolbox, ToolError, service_of
 from rootsage.verifier import Citation, Diagnosis, verify
 
 PODS = """NAME                          READY   STATUS    RESTARTS      AGE
@@ -161,3 +161,14 @@ def test_client_retries_when_rate_limited(monkeypatch):
     assert waits == [3, 10]
     server.shutdown()
     server.server_close()
+
+
+def test_quotes_from_json_logs_may_be_written_as_normal_text():
+    store = EvidenceStore()
+    store.add("get_error_logs", {"service": "a"}, r'{"app": ["message: \"Too many connections\"\nretrying now"]}')
+
+    def check(quote):
+        return verify(Diagnosis("a", "db_connection_exhaustion", "", (Citation("E1", quote),)), store).accepted
+
+    assert check('message: "Too many connections"') and check("connections\"\nretrying now")
+    assert not check('message: "Too many open files"')

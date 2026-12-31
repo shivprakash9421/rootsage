@@ -112,3 +112,10 @@ def test_team_works_on_a_real_incident():
         ("get_error_logs", {"service": "ts-cancel-service"}), report("E5", clue),
         _blame("ts-cancel-service", "service_sidecar_port_conflict", "E5", clue))
     assert judge(team.investigate(Toolbox(incident), model), truth) == "correct"
+
+
+def test_error_lines_are_not_lost_when_a_specialist_reports_nothing():
+    model = ScriptedModel(ASSIGN, report("E1", ROW), LOGS, report(), RIGHT)
+    result = team.investigate(shop(), model, knowledge=Retriever(DOCS))
+    assert ERROR in seen_by(model) and "added by code" in " ".join(result.steps)
+    assert result.retrieved[0] == "runbook/port"

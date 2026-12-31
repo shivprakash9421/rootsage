@@ -41,7 +41,14 @@ class Verdict:
         return not self.problems
 
 
-def _squash(text: str) -> str:
+def plain(text: str) -> str:
+    """Make a quote and its source comparable: same words, one space between them.
+
+    Logs are recorded as JSON, where a line break is written \\n and a quote mark \\".
+    A model quotes them as normal text, and that must not count as invented.
+    """
+    for escaped, normal in (("\\n", " "), ("\\r", " "), ("\\t", " "), ('\\"', '"')):
+        text = text.replace(escaped, normal)
     return " ".join(text.split())
 
 
@@ -63,11 +70,11 @@ def verify(diagnosis: Diagnosis, store: EvidenceStore) -> Verdict:
         if evidence is None:
             verdict.problems.append(f"{citation.evidence_id} does not exist.")
             continue
-        quote = _squash(citation.quote)
+        quote = plain(citation.quote)
         if len(quote) < MIN_QUOTE:
             verdict.problems.append(f"Quote from {evidence.id} is too short to prove anything.")
             continue
-        if quote not in _squash(evidence.output):
+        if quote not in plain(evidence.output):
             verdict.problems.append(f"Quote not found in {evidence.id}: '{quote[:80]}'")
             continue
         if diagnosis.component and (

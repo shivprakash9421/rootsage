@@ -23,7 +23,8 @@ from .result import Result
 from .retriever import Retriever
 from .taxonomy import ROOT_CAUSES
 from .tools import Toolbox, ToolError, clip, service_of
-from .verifier import MIN_QUOTE
+from .signals import error_lines
+from .verifier import MIN_QUOTE, plain
 
 SPECIALIST_TURNS = 4   # the last one may only report
 DIAGNOSER_TURNS = 7
@@ -140,6 +141,7 @@ class Team:
                         {"role": "user", "content": f"Task: {state['tasks'][name]}\n\nSymptom: "
                                                     f"{self.box.incident.symptom}\n\n[E1] Pods\n{clip(pods)}"}]
             kept: list[str] = []
+            before = len(self.box.evidence.items)
             for turn in range(1, SPECIALIST_TURNS + 1):
                 last = turn == SPECIALIST_TURNS
                 tool, args, message = _call(self.model.chat(messages, [report] if last else [*schemas, report]))
@@ -156,6 +158,8 @@ class Team:
                 else:
                     text = f"'{tool}' is not one of your tools, or the service is missing."
                 messages += [message, _answer(message, text)]
+            if not kept:
+                kept = self.obvious_errors(name, before)
             self.on_step(f"[{name}] reports {len(kept)} checked findings")
             return {"findings": kept or [f"({name}) No checked findings."]}
         return node
@@ -166,14 +170,27 @@ class Team:
             if not isinstance(item, dict):
                 continue
             evidence = self.box.evidence.items.get(str(item.get("evidence_id")))
-            quote = " ".join(str(item.get("quote", "")).split())
-            if evidence is None or len(quote) < MIN_QUOTE or quote not in " ".join(evidence.output.split()):
+            quote = plain(str(item.get("quote", "")))
+            if evidence is None or len(quote) < MIN_QUOTE or quote not in plain(evidence.output):
                 problems.append(f"Not found in {item.get('evidence_id')}: '{quote[:100]}'")
+                self.step(f"[{who}] quote refused. {problems[-1]}")
                 continue
             line = f"({who}) [{evidence.id}] {evidence.args.get('service', '')}: \"{quote[:400]}\" -> {item.get('meaning', '')}"
             if line not in kept:
                 kept.append(line)
         return kept, problems
+
+    def obvious_errors(self, who: str, before: int) -> list[str]:
+        """A specialist opened logs but reported nothing usable. Pass on the error lines instead of losing them."""
+        found = []
+        for evidence in list(self.box.evidence.items.values())[before:]:
+            for line in error_lines(evidence.output, 3) if evidence.tool == "get_error_logs" else []:
+                quote = plain(line.split(" ... ")[-1])
+                if len(quote) >= MIN_QUOTE and quote in plain(evidence.output):
+                    found.append(f'({who}) [{evidence.id}] {evidence.args["service"]}: "{quote}" -> error line, added by code')
+        if found:
+            self.step(f"[{who}] {len(found)} error lines added by code")
+        return found
 
     def search(self, state: State) -> dict:
         """No LLM needed: the best query is the error text itself, and logs beat probe messages."""
