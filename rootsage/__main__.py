@@ -30,7 +30,7 @@ def embedder(client: ChatClient):
 def pick(args, on_step=lambda text: None, client: ChatClient | None = None):
     if args.engine == "rules":
         if args.rag != "off":
-            raise LLMError("--rag needs --engine llm")
+            raise LLMError("--rag needs --engine llm or team")
         return rules.investigate
     client = client or ChatClient(model=args.model)
     client.on_wait = lambda message: show(f"  ... {message}")
@@ -38,13 +38,19 @@ def pick(args, on_step=lambda text: None, client: ChatClient | None = None):
     if args.rag != "off":
         knowledge = Retriever(load_documents(args.rag), embedder(client))
         show(f"Knowledge  {len(knowledge.documents)} documents, {knowledge.method} search")
+    if args.engine == "team":
+        try:
+            from . import team
+        except ModuleNotFoundError as error:
+            raise LLMError(f"{error}. Run: python -m pip install -r requirements.txt") from error
+        return lambda box: team.investigate(box, client, knowledge=knowledge, on_step=on_step)
     return lambda box: agent.investigate(box, client, knowledge=knowledge, on_step=on_step)
 
 
 def investigate(args) -> None:
     incident, truth = load_case(args.case)
     show(f"Incident   {incident.case_id}\nSymptom    {incident.symptom}")
-    start, live = time.monotonic(), args.engine == "llm"
+    start, live = time.monotonic(), args.engine != "rules"
     client = ChatClient(model=args.model) if live else None
     if client:
         show(f"Model      {client.model}")
@@ -72,7 +78,7 @@ def run_eval(args) -> None:
     name = args.split or args.system
     cases = load_split()[args.split] if args.split else list_cases(args.system)
     cases = cases[args.skip:][: args.limit]
-    client = ChatClient(model=args.model) if args.engine == "llm" else None
+    client = ChatClient(model=args.model) if args.engine != "rules" else None
     setup = {"engine": args.engine, "model": client.model if client else None, "rag": args.rag, "cases_from": name,
              "search": default_method(bool(client.embed_model)) if client and args.rag != "off" else None}
     finished = []
@@ -96,7 +102,7 @@ def run_eval(args) -> None:
         done += 1
         rows_so_far.append(row)
         save(rows_so_far)  # after every case, so a stopped run loses nothing
-        if args.engine == "llm" or args.verbose or row["outcome"] == "wrong":
+        if args.engine != "rules" or args.verbose or row["outcome"] == "wrong":
             show(f"{done:>3}/{len(cases)} {row['outcome']:<10} {row['case']:<26} expected {row['expected']} | got {row['answer']}")
 
     show(f"Results go to {out}" + (f"   ({done} cases already finished)" if done else ""))
@@ -170,7 +176,8 @@ def main() -> int:
     many.set_defaults(run=run_eval)
 
     for command in (one, many):
-        command.add_argument("--engine", choices=["rules", "llm"], default="rules")
+        command.add_argument("--engine", choices=["rules", "llm", "team"], default="rules",
+                             help="rules, one LLM agent, or a team of agents")
         command.add_argument("--model", help="use this model instead of LLM_MODEL from .env")
         command.add_argument("--rag", choices=["off", *SOURCES], default="off", help="knowledge the LLM agent may search")
 

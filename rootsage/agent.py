@@ -62,19 +62,24 @@ def _schema(name: str, description: str, properties: dict) -> dict:
     return {"type": "function", "function": {"name": name, "description": description, "parameters": parameters}}
 
 
+def diagnosis_schema() -> dict:
+    text = {"type": "string"}
+    citation = {"type": "object", "properties": {"evidence_id": text, "quote": text}, "required": ["evidence_id", "quote"]}
+    return _schema("submit_diagnosis", "Submit the root cause with proof.", {
+        "component": text,
+        "root_cause": {"type": "string", "enum": list(ROOT_CAUSES)},
+        "explanation": text,
+        "citations": {"type": "array", "items": citation},
+    })
+
+
 def tool_schemas(with_knowledge: bool = False) -> list[dict]:
     text = {"type": "string"}
     schemas = [_schema(n, getattr(Toolbox, n).__doc__, {}) for n in NO_ARGS]
     schemas += [_schema(n, getattr(Toolbox, n).__doc__, {"service": text}) for n in SERVICE_ARG]
     if with_knowledge:
         schemas.append(_schema("search_knowledge", "Search runbooks and past incidents by symptom or error text.", {"query": text}))
-    citation = {"type": "object", "properties": {"evidence_id": text, "quote": text}, "required": ["evidence_id", "quote"]}
-    schemas.append(_schema("submit_diagnosis", "Submit the root cause with proof.", {
-        "component": text,
-        "root_cause": {"type": "string", "enum": list(ROOT_CAUSES)},
-        "explanation": text,
-        "citations": {"type": "array", "items": citation},
-    }))
+    schemas.append(diagnosis_schema())
     schemas.append(_schema("escalate", "Hand over to a human because the evidence is not clear.", {"reason": text}))
     return schemas
 
@@ -100,6 +105,38 @@ def _unread_errors(box: Toolbox, diagnosis: Diagnosis) -> str:
             f"the probe is the cause or a side effect, then submit again.\n[{evidence.id}]\n{clip(evidence.output)}")
 
 
+class Gate:
+    """The last check before an answer leaves RootSage. Used by the single agent and by the team."""
+
+    def __init__(self, box: Toolbox, result: Result, step: Callable[[str], None], on_step: Callable[[str], None]):
+        self.box, self.result, self.step, self.on_step = box, result, step, on_step
+        self.refused: tuple[str, int] | None = None  # component and amount of evidence at the last refusal
+
+    def review(self, diagnosis: Diagnosis) -> str:
+        """Accept (sets result.diagnosis), give up (sets result.escalation_reason), or say what to fix."""
+        result, size = self.result, len(self.box.evidence.items)
+        verdict = verify(diagnosis, self.box.evidence)
+        if self.refused and diagnosis.component != self.refused[0] and size == self.refused[1]:
+            verdict.problems.append(
+                f"You changed the blame from '{self.refused[0]}' to '{diagnosis.component}' without new evidence. "
+                "A refusal means that the proof was weak, not that the component was wrong.")
+        if verdict.accepted:
+            unread = _unread_errors(self.box, diagnosis)
+            if unread:
+                self.step(f"E{len(self.box.evidence.items)} get_error_logs({diagnosis.component}) "
+                          "added by code before a probe is blamed")
+                return unread
+            result.diagnosis = diagnosis
+            return "ACCEPTED"
+        if not self.refused or self.refused[1] != size:
+            self.refused = (diagnosis.component, size)
+        result.rejected.append(f"{diagnosis.component}: {diagnosis.root_cause}: {' '.join(verdict.problems)}")
+        self.on_step(f"REJECTED {result.rejected[-1]}")
+        if len(result.rejected) >= MAX_REJECTIONS:
+            result.escalation_reason = f"Diagnosis failed verification: {result.rejected[-1]}"
+        return "REJECTED: " + result.rejected[-1] + " Fix the proof, investigate more, or escalate."
+
+
 def _search(knowledge: Retriever, query: str, box: Toolbox, result: Result) -> str:
     hits = knowledge.search(query, HINTS, exclude=box.incident.case_id)
     parts = []
@@ -117,12 +154,12 @@ def investigate(
     on_step: Callable[[str], None] = lambda text: None,
 ) -> Result:
     result = Result(None)
-    refused: tuple[str, int] | None = None  # component and amount of evidence at the last refusal
 
     def step(text: str) -> None:
         result.steps.append(text)
         on_step(text)
 
+    gate = Gate(box, result, step, on_step)
     tools = tool_schemas(knowledge is not None)
     messages: list[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT + (KNOWLEDGE_PROMPT if knowledge else "")},
@@ -144,28 +181,9 @@ def investigate(
                     result.escalation_reason = str(args.get("reason", "")) or "The agent was not sure."
                     return result
                 if name == "submit_diagnosis":
-                    diagnosis = _to_diagnosis(args)
-                    verdict = verify(diagnosis, box.evidence)
-                    if refused and diagnosis.component != refused[0] and len(box.evidence.items) == refused[1]:
-                        verdict.problems.append(
-                            f"You changed the blame from '{refused[0]}' to '{diagnosis.component}' without new evidence. "
-                            "A refusal means that the proof was weak, not that the component was wrong.")
-                    unread = _unread_errors(box, diagnosis) if verdict.accepted else ""
-                    if unread:
-                        step(f"E{len(box.evidence.items)} get_error_logs({diagnosis.component}) added by code before a probe is blamed")
-                        messages.append({"role": "tool", "tool_call_id": call.get("id", name), "content": unread})
-                        continue
-                    if verdict.accepted:
-                        result.diagnosis = diagnosis
+                    answer = gate.review(_to_diagnosis(args))
+                    if result.diagnosis or result.escalation_reason:
                         return result
-                    refused = refused if refused and refused[1] == len(box.evidence.items) else (
-                        diagnosis.component, len(box.evidence.items))
-                    result.rejected.append(f"{diagnosis.component}: {diagnosis.root_cause}: {' '.join(verdict.problems)}")
-                    on_step(f"REJECTED {result.rejected[-1]}")
-                    if len(result.rejected) >= MAX_REJECTIONS:
-                        result.escalation_reason = f"Diagnosis failed verification: {result.rejected[-1]}"
-                        return result
-                    answer = "REJECTED: " + result.rejected[-1] + " Fix the proof, investigate more, or escalate."
                 elif name in NO_ARGS or name in SERVICE_ARG:
                     evidence = getattr(box, name)(**({"service": service_of(str(args["service"]))} if name in SERVICE_ARG else {}))
                     step(f"{evidence.id} {name}({evidence.args.get('service', '')})")

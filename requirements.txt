@@ -1,2 +1,3 @@
-# MCP server (serve-mcp, try-mcp). The rest of RootSage needs only Python.
-mcp>=2.4,<3
+# Only for these parts. The rest of RootSage needs only Python.
+mcp>=2.4,<3         # serve-mcp, try-mcp
+langgraph>=1.3,<2   # --engine team

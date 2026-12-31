@@ -53,6 +53,12 @@ python -m rootsage search "cannot log in to database"
 python -m rootsage retrieval --split dev
 ```
 
+Let a team of agents (LangGraph) investigate instead of one agent (needs `pip install -r requirements.txt`):
+
+```bash
+python -m rootsage investigate trainticket/runtime/81 --engine team --rag runbooks --show-answer
+```
+
 Use the same read-only tools from any app that supports MCP (needs `pip install -r requirements.txt`):
 
 ```bash
