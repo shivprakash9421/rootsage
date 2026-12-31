@@ -1,0 +1,2 @@
+# MCP server (serve-mcp, try-mcp). The rest of RootSage needs only Python.
+mcp>=2.4,<3

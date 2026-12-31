@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 import time
@@ -126,6 +127,28 @@ def run_retrieval(args) -> None:
         show("\nOnly keyword search was scored. Set EMBED_MODEL in .env to add vector and hybrid.")
 
 
+def _need_mcp():
+    """Import MCP only for its own commands, so everything else runs without it."""
+    try:
+        from . import mcp_client, mcp_server
+    except ModuleNotFoundError as error:
+        raise LLMError(f"{error}. Run: python -m pip install -r requirements.txt") from error
+    return mcp_server, mcp_client
+
+
+def serve_mcp(args) -> None:
+    # Standard output carries the protocol here, so nothing may be printed to it.
+    server, _ = _need_mcp()
+    incident, _ = load_case(args.case)
+    server.build_server(Toolbox(incident)).run("stdio")
+
+
+def try_mcp(args) -> None:
+    _, client = _need_mcp()
+    load_case(args.case)  # a clear error for a wrong case name, before a second program is started
+    asyncio.run(client.explore(client.server_command(args.case), args.tool, args.service, show))
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -160,6 +183,16 @@ def main() -> int:
     check = commands.add_parser("retrieval", help="score the search itself, without an LLM")
     check.add_argument("--split", choices=["dev", "test"], default="dev")
     check.set_defaults(run=run_retrieval)
+
+    serve = commands.add_parser("serve-mcp", help="offer the tools for one incident through MCP")
+    serve.add_argument("case")
+    serve.set_defaults(run=serve_mcp)
+
+    attempt = commands.add_parser("try-mcp", help="start the MCP server and list or call its tools")
+    attempt.add_argument("case")
+    attempt.add_argument("--tool", default="")
+    attempt.add_argument("--service", default="")
+    attempt.set_defaults(run=try_mcp)
 
     args = parser.parse_args()
     try:

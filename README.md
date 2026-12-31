@@ -53,6 +53,13 @@ python -m rootsage search "cannot log in to database"
 python -m rootsage retrieval --split dev
 ```
 
+Use the same read-only tools from any app that supports MCP (needs `pip install -r requirements.txt`):
+
+```bash
+python -m rootsage try-mcp trainticket/runtime/84     # start the server and list its tools
+python -m rootsage serve-mcp trainticket/runtime/84   # the server itself, over stdio
+```
+
 - **Gemini API** is quick to set up and has a free tier. Prompts leave your machine, so use it only with public data such as this benchmark.
 - **[Ollama](https://ollama.com)** keeps logs on your machine: `ollama pull qwen3.5:4b`. Its default context window can be too short for an investigation. If the agent forgets earlier results, set `OLLAMA_CONTEXT_LENGTH=16384` and restart Ollama.
 
