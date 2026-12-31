@@ -79,10 +79,15 @@ def fuse(rankings: list[list[int]], k: int = 60) -> dict[int, float]:
     return total
 
 
+def default_method(has_embeddings: bool) -> str:
+    """Vector search scored best on the dev split, ahead of hybrid (see docs/level-2.md)."""
+    return "vector" if has_embeddings else "keyword"
+
+
 class Retriever:
     def __init__(self, documents: list[Document], embed: Embed | None = None, method: str | None = None):
         self.documents = documents
-        self.method = method or ("hybrid" if embed else "keyword")
+        self.method = method or default_method(embed is not None)
         if self.method not in METHODS:
             raise ValueError(f"Unknown method '{self.method}'.")
         if self.method != "keyword" and embed is None:

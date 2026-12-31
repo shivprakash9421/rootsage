@@ -52,6 +52,19 @@ Keyword search, no LLM. The query is built by code from the incident's abnormal 
 | Runbooks + past incidents | dev | 24 | 83.3% | 100.0% | 0.90 |
 | Runbooks + past incidents | test | 93 | 90.3% | 97.8% | 0.93 |
 
+**Keyword, vector or hybrid?** Measured on the 24 dev cases with `gemini-embedding-001`:
+
+| Knowledge | Method | hit@1 | hit@3 | MRR |
+|---|---|---:|---:|---:|
+| Runbooks | keyword | 58.3% | 83.3% | 0.69 |
+| Runbooks | **vector** | **83.3%** | **91.7%** | **0.88** |
+| Runbooks | hybrid | 75.0% | 87.5% | 0.81 |
+| Runbooks + past incidents | keyword | 83.3% | 100.0% | 0.90 |
+| Runbooks + past incidents | **vector** | **95.8%** | **100.0%** | **0.98** |
+| Runbooks + past incidents | hybrid | 91.7% | 100.0% | 0.96 |
+
+Vector search is therefore the default when an embedding model is set. Hybrid is often recommended, but here both rankings count equally, so the weaker keyword ranking pulls the better one down. On 24 cases, vector and hybrid differ by only two first places, so this is a choice, not a law.
+
 How to read this honestly:
 
 - **Do not use the "past incidents" rows as a headline.** In 80 of the 93 test cases the abnormal lines use exactly the same words as a remembered incident, because the benchmark injects the same fault into many services. Real incidents repeat less.
@@ -82,7 +95,7 @@ What the runs taught us:
 
 1. **What is RAG and why use it here?** The model searches trusted documents before it answers. Our runbooks can be updated in a text file, with no retraining, and we can see which document was used.
 2. **RAG or fine-tuning?** RAG for facts that change or must be traceable. Fine-tuning for style or behaviour. Runbooks change, so RAG.
-3. **Why hybrid search?** Keywords win on exact text such as "Error 1290". Embeddings win when the words differ: "cannot log in" shares no useful word with "Access denied". Keyword search really fails on that query in this project.
+3. **Keyword, vector or hybrid?** I built all three and measured them. Vector won on the dev split, so it is the default. In general, keywords win on exact text such as "Error 1290". Embeddings win when the words differ: "cannot log in" shares no useful word with "Access denied". Keyword search really fails on that query in this project, while hybrid search puts the right runbook first.
 4. **Why RRF and not adding the scores?** BM25 has no upper limit and cosine stays within -1 to 1. Positions are comparable, raw scores are not.
 5. **Why no vector database?** There are 70 documents. Comparing with all of them is exact and takes milliseconds. A vector database helps with approximate search over very large collections.
 6. **How did you choose the chunk size?** Each runbook covers one fault in about a page. Splitting it would separate the symptom from the advice.

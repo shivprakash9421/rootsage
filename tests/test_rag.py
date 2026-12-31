@@ -294,3 +294,8 @@ def test_probe_can_be_blamed_at_once_when_the_logs_are_clean():
 def test_cleaning_pod_names_never_damages_a_service_name():
     names = {load_case(c)[1].component for part in load_split().values() for c in part}
     assert all(service_of(name) == name for name in names)
+
+
+def test_vector_search_is_the_default_only_with_an_embedding_model():
+    assert Retriever(DOCS).method == "keyword"
+    assert Retriever(DOCS, fake_embed).method == "vector"

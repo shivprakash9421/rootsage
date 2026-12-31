@@ -12,7 +12,7 @@ from .case import DATA_ROOT, list_cases, load_case
 from .evaluate import evaluate, score_retrieval
 from .knowledge import SOURCES, load_documents, load_split
 from .llm import ChatClient, LLMError
-from .retriever import METHODS, EmbeddingCache, Retriever
+from .retriever import METHODS, EmbeddingCache, Retriever, default_method
 from .tools import Toolbox
 
 
@@ -72,7 +72,8 @@ def run_eval(args) -> None:
     cases = load_split()[args.split] if args.split else list_cases(args.system)
     cases = cases[args.skip:][: args.limit]
     client = ChatClient(model=args.model) if args.engine == "llm" else None
-    setup = {"engine": args.engine, "model": client.model if client else None, "rag": args.rag, "cases_from": name}
+    setup = {"engine": args.engine, "model": client.model if client else None, "rag": args.rag, "cases_from": name,
+             "search": default_method(bool(client.embed_model)) if client and args.rag != "off" else None}
     finished = []
     if args.resume:
         out = Path(args.resume)
