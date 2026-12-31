@@ -4,7 +4,7 @@ Evidence-verified root cause analysis for Kubernetes incidents.
 
 When a cloud application fails, RootSage inspects pods, events, logs and configuration, then reports the root cause **with proof that code has checked against the raw data**. If the proof is missing, it hands the incident to a human instead of guessing.
 
-> Status: Level 2 of 6. Work in progress.
+> Status: Level 3 of 6. Work in progress.
 
 ## How it works
 
@@ -95,6 +95,15 @@ The rules do not transfer. Train-Ticket has different faults, such as database a
 
 These are development numbers, one run per setting. The agent's guards were designed after seeing 12 of these cases, so expect lower scores on new incidents. The 93 held-out test cases have not been used with the LLM yet.
 
+**One agent or a team?** Measured later, with vector search and an improved quote check:
+
+| Same 24 dev cases, runbooks, vector search | Correct | Confidently wrong | Escalated | API requests |
+|---|---:|---:|---:|---:|
+| Single agent | 22 (91.7%) | 1 (4.2%) | 1 (4.2%) | 165 |
+| Agent team (LangGraph) | 22 (91.7%) | 0 (0.0%) | 2 (8.3%) | 312 |
+
+The team was as accurate, made one confident mistake fewer and used 1.9 times the requests, so the single agent stays the default. See [docs/level-3.md](docs/level-3.md).
+
 **Retrieval quality** on 93 held-out cases, without an LLM. Vector search (`gemini-embedding-001`) was chosen on the dev split and is the default when an embedding model is set:
 
 | Knowledge | Search | hit@1 | hit@3 | MRR |
@@ -115,8 +124,8 @@ The agent results above used keyword search. The last row is optimistic: 80 of t
 ## Roadmap
 
 1. Baseline, tools, single agent, verifier
-2. **RAG over runbooks and past incidents** (this version)
-3. Multi-agent workflow with LangGraph, and tools served over MCP
+2. RAG over runbooks and past incidents
+3. **Multi-agent workflow with LangGraph, and tools served over MCP** (this version)
 4. Challenger agent that looks for evidence against the diagnosis
 5. Full evaluation: accuracy, confidently wrong rate, cost, latency
 6. FastAPI service, dashboard, human approval, Docker

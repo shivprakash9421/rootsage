@@ -1,6 +1,6 @@
 # Level 3: MCP tools and a team of agents
 
-Steps 1 (MCP server) and 2 (agent team with LangGraph) are built. Step 3, comparing the team with the single agent, follows.
+Step 1 is the MCP server, step 2 the agent team with LangGraph, and step 3 compares the team with the single agent.
 
 ## Step 1: MCP
 
@@ -67,6 +67,22 @@ Design choices:
 - **The final gate is shared** with the single agent (`Gate` in `agent.py`), so the comparison is fair.
 - **Everything has a limit**: 4 turns per specialist, 7 for the diagnoser, 2 questions, 3 refusals.
 
+## Step 3: is the team worth it?
+
+Model `gemini-3.5-flash-lite`, one run each, 31 December 2026. Both use the same tools, search and final gate.
+
+| Same 24 dev cases, runbooks, vector search | Correct | Confidently wrong | Escalated | API requests |
+|---|---:|---:|---:|---:|
+| Single agent | 22 (91.7%) | 1 (4.2%) | 1 (4.2%) | 165 |
+| Agent team (LangGraph) | 22 (91.7%) | 0 (0.0%) | 2 (8.3%) | 312 |
+
+- **Same accuracy, 1.9 times the requests.** The team is not better at finding the cause.
+- **The team failed more safely**: 0 confident mistakes against 1. That is a difference of one case, so it is a hint and not proof.
+- **They failed on different cases.** The single agent missed `trainticket/runtime/9` and `30`, the team `trainticket/runtime/11` and `boutique/runtime/41`.
+- **Runs vary.** The single agent scored 23 of 24 a day earlier with keyword search and an older quote check. One case more or less is within normal variation.
+
+Conclusion: the single agent stays the default. The team is an option when a wrong answer costs more than extra requests.
+
 ## Questions an interviewer may ask
 
 1. **What is MCP?** An open protocol that lets AI apps discover and call tools in a standard way.
@@ -78,3 +94,4 @@ Design choices:
 7. **When is multi-agent worth it?** When jobs need different tools or instructions, or when one context gets too long. It costs more requests and adds places to fail, so it must be measured against a single agent.
 8. **What is the main risk between agents?** A mistake by one is believed by the next. We check every quote in code before it is passed on.
 9. **How do you stop endless loops?** Fixed limits on turns, questions and refusals. When they run out, the incident goes to a human.
+10. **Did multi-agent help?** On 24 development cases it had the same accuracy (22) with 1.9 times the requests. It made no confident mistake, the single agent made one. I kept the single agent as the default.
