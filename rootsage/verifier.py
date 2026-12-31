@@ -6,14 +6,14 @@ A diagnosis is accepted only when
 3. at least one citation is about the component being blamed.
 
 This proves that the evidence is real. It does not yet prove that the evidence
-is enough to support the conclusion; that is the job of the Level 4 challenger.
+is enough to support the conclusion; that is the job of the challenger (challenger.py).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from .taxonomy import ROOT_CAUSES
-from .tools import EvidenceStore
+from .tools import EvidenceStore, service_of
 
 MIN_QUOTE = 12
 
@@ -84,7 +84,26 @@ def verify(diagnosis: Diagnosis, store: EvidenceStore) -> Verdict:
 
     if diagnosis.citations and not about_component:
         verdict.problems.append(
-            f"No valid citation is about '{diagnosis.component}'. Open its logs or description and quote them. If it "
-            "logs nothing itself, quote the error seen by others and also a line that names it, such as its pod row."
+            f"No valid citation is about '{diagnosis.component}'. " + _how_to_cite(diagnosis.component, store)
         )
     return verdict
+
+
+def find_workload(component: str, store: EvidenceStore) -> tuple[str, str] | None:
+    """(evidence id, line) that shows this workload in a pod or deployment list."""
+    for evidence in store.items.values():
+        if evidence.tool in ("list_pods", "list_deployments"):
+            for line in evidence.output.splitlines()[1:]:
+                if line.split() and service_of(line.split()[0]) == component:
+                    return evidence.id, plain(line)
+    return None
+
+
+def _how_to_cite(component: str, store: EvidenceStore) -> str:
+    row = find_workload(component, store)
+    if row:
+        return (f"Quote its own logs or description. If it logs nothing itself, quote the error seen by others and "
+                f"add this line from {row[0]}: '{row[1]}'")
+    if any(e.tool in ("list_pods", "list_deployments") for e in store.items.values()):
+        return f"'{component}' is not the name of a workload here. Use the exact name from the pod or deployment list."
+    return "List the pods first, then quote its logs or description."

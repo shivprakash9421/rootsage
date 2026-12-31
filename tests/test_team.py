@@ -41,7 +41,7 @@ def test_team_solves_an_incident_and_hands_findings_over():
     result = team.investigate(shop(), model, knowledge=Retriever(DOCS))
     assert result.diagnosis.root_cause == "service_sidecar_port_conflict"
     assert result.retrieved[0] == "runbook/port"
-    assert f'(logs) [E4] payment: "{ERROR}"' in seen_by(model) and "[K1] Port taken" in seen_by(model)
+    assert f"\nquote: {ERROR}\n" in seen_by(model) and "[K1] Port taken" in seen_by(model)
 
 
 def test_invented_quotes_never_reach_a_colleague():

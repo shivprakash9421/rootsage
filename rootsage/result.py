@@ -15,6 +15,8 @@ class Result:
     rejected: list[str] = field(default_factory=list)
     retrieved: list[str] = field(default_factory=list)  # knowledge the agent looked up
 
+    challenges: list[str] = field(default_factory=list)  # objections that quoted real evidence
+
     @property
     def escalated(self) -> bool:
         return self.diagnosis is None

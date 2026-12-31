@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import agent, rules
 from .case import DATA_ROOT, list_cases, load_case
+from .challenger import Challenger
 from .evaluate import evaluate, score_retrieval
 from .knowledge import SOURCES, load_documents, load_split
 from .llm import ChatClient, LLMError
@@ -31,6 +32,8 @@ def pick(args, on_step=lambda text: None, client: ChatClient | None = None):
     if args.engine == "rules":
         if args.rag != "off":
             raise LLMError("--rag needs --engine llm or team")
+        if args.challenge:
+            raise LLMError("--challenge needs --engine llm or team")
         return rules.investigate
     client = client or ChatClient(model=args.model)
     client.on_wait = lambda message: show(f"  ... {message}")
@@ -38,13 +41,14 @@ def pick(args, on_step=lambda text: None, client: ChatClient | None = None):
     if args.rag != "off":
         knowledge = Retriever(load_documents(args.rag), embedder(client))
         show(f"Knowledge  {len(knowledge.documents)} documents, {knowledge.method} search")
+    challenger = Challenger(client, knowledge) if args.challenge else None
     if args.engine == "team":
         try:
             from . import team
         except ModuleNotFoundError as error:
             raise LLMError(f"{error}. Run: python -m pip install -r requirements.txt") from error
-        return lambda box: team.investigate(box, client, knowledge=knowledge, on_step=on_step)
-    return lambda box: agent.investigate(box, client, knowledge=knowledge, on_step=on_step)
+        return lambda box: team.investigate(box, client, knowledge=knowledge, on_step=on_step, challenger=challenger)
+    return lambda box: agent.investigate(box, client, knowledge=knowledge, on_step=on_step, challenger=challenger)
 
 
 def investigate(args) -> None:
@@ -80,7 +84,7 @@ def run_eval(args) -> None:
     cases = cases[args.skip:][: args.limit]
     client = ChatClient(model=args.model) if args.engine != "rules" else None
     setup = {"engine": args.engine, "model": client.model if client else None, "rag": args.rag, "cases_from": name,
-             "search": default_method(bool(client.embed_model)) if client and args.rag != "off" else None}
+             "challenge": args.challenge, "search": default_method(bool(client.embed_model)) if client and args.rag != "off" else None}
     finished = []
     if args.resume:
         out = Path(args.resume)
@@ -89,7 +93,7 @@ def run_eval(args) -> None:
             raise LLMError(f"{out} was made with other settings, so its results cannot be mixed with this run.")
         finished = saved["cases"]
     else:
-        out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}-{name}.json"
+        out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}{'-challenge' if args.challenge else ''}-{name}.json"
         out.parent.mkdir(exist_ok=True)
     rows_so_far = [row for row in finished if row["case"] in cases]
     done = len(rows_so_far)
@@ -108,7 +112,7 @@ def run_eval(args) -> None:
     show(f"Results go to {out}" + (f"   ({done} cases already finished)" if done else ""))
     score, rows = evaluate(cases, pick(args, client=client), on_case, finished)
     engine = f"{args.engine} ({client.model}, {client.requests} API requests)" if client else args.engine
-    show(f"\nEngine: {engine}   Knowledge: {args.rag}   Cases: {name}\n{score.report()}")
+    show(f"\nEngine: {engine}   Knowledge: {args.rag}   Challenger: {'on' if args.challenge else 'off'}   Cases: {name}\n{score.report()}")
     save(rows)
     if len(rows) < len(cases):
         show(f"\nNot finished. Run the same command again and add: --resume {out}")
@@ -179,6 +183,7 @@ def main() -> int:
         command.add_argument("--engine", choices=["rules", "llm", "team"], default="rules",
                              help="rules, one LLM agent, or a team of agents")
         command.add_argument("--model", help="use this model instead of LLM_MODEL from .env")
+        command.add_argument("--challenge", action="store_true", help="let a second agent try to disprove each diagnosis")
         command.add_argument("--rag", choices=["off", *SOURCES], default="off", help="knowledge the LLM agent may search")
 
     find = commands.add_parser("search", help="try the knowledge search by hand")

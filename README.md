@@ -59,6 +59,12 @@ Let a team of agents (LangGraph) investigate instead of one agent (needs `pip in
 python -m rootsage investigate trainticket/runtime/81 --engine team --rag runbooks --show-answer
 ```
 
+Let a second agent try to disprove each diagnosis (see [docs/level-4.md](docs/level-4.md), not measured yet):
+
+```bash
+python -m rootsage investigate trainticket/runtime/9 --engine llm --rag runbooks --challenge --show-answer
+```
+
 Use the same read-only tools from any app that supports MCP (needs `pip install -r requirements.txt`):
 
 ```bash

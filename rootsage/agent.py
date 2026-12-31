@@ -9,15 +9,18 @@ import json
 from collections.abc import Callable
 from typing import Protocol
 
+from .challenger import Challenger
 from .result import Result
 from .retriever import Retriever
 from .signals import error_lines
 from .taxonomy import ROOT_CAUSES
 from .tools import Toolbox, ToolError, clip, service_of
-from .verifier import Citation, Diagnosis, verify
+from .verifier import Citation, Diagnosis, find_workload, verify
 
 MAX_STEPS = 12
 MAX_REJECTIONS = 3
+MAX_CHALLENGES = 2
+EXTRA_STEPS = 4  # time to answer a challenge
 HINTS = 3
 HINT_CHARS = 1800
 
@@ -108,7 +111,9 @@ def _unread_errors(box: Toolbox, diagnosis: Diagnosis) -> str:
 class Gate:
     """The last check before an answer leaves RootSage. Used by the single agent and by the team."""
 
-    def __init__(self, box: Toolbox, result: Result, step: Callable[[str], None], on_step: Callable[[str], None]):
+    def __init__(self, box: Toolbox, result: Result, step: Callable[[str], None], on_step: Callable[[str], None],
+                 challenger: Challenger | None = None):
+        self.challenger = challenger
         self.box, self.result, self.step, self.on_step = box, result, step, on_step
         self.refused: tuple[str, int] | None = None  # component and amount of evidence at the last refusal
 
@@ -126,9 +131,20 @@ class Gate:
                 self.step(f"E{len(self.box.evidence.items)} get_error_logs({diagnosis.component}) "
                           "added by code before a probe is blamed")
                 return unread
+            objection = self.challenger.review(self.box, diagnosis, self.step) if self.challenger else None
+            if objection:
+                self.refused = None  # a challenge is a good reason to change the blame
+                result.challenges.append(f"{diagnosis.component}: {diagnosis.root_cause}: {objection.reason} "
+                                         f"[{objection.evidence_id}] {objection.quote}")
+                if len(result.challenges) >= MAX_CHALLENGES:
+                    result.escalation_reason = f"The challenger still disagrees. {result.challenges[-1]}"
+                return (f"CHALLENGED by a reviewer: {objection.reason}\nReviewer's evidence, {objection.evidence_id}: "
+                        f"'{objection.quote}'\nThe reviewer can be wrong. Check this against the raw data. Then submit a "
+                        "better diagnosis, submit the same one with proof that answers the objection, or escalate.")
             result.diagnosis = diagnosis
             return "ACCEPTED"
-        if not self.refused or self.refused[1] != size:
+        # Correcting an invented name such as "database" is not a change of blame, so only real workloads count.
+        if find_workload(diagnosis.component, self.box.evidence) and (not self.refused or self.refused[1] != size):
             self.refused = (diagnosis.component, size)
         result.rejected.append(f"{diagnosis.component}: {diagnosis.root_cause}: {' '.join(verdict.problems)}")
         self.on_step(f"REJECTED {result.rejected[-1]}")
@@ -152,14 +168,16 @@ def investigate(
     max_steps: int = MAX_STEPS,
     knowledge: Retriever | None = None,
     on_step: Callable[[str], None] = lambda text: None,
+    challenger: Challenger | None = None,
 ) -> Result:
     result = Result(None)
+    max_steps += EXTRA_STEPS if challenger else 0
 
     def step(text: str) -> None:
         result.steps.append(text)
         on_step(text)
 
-    gate = Gate(box, result, step, on_step)
+    gate = Gate(box, result, step, on_step, challenger)
     tools = tool_schemas(knowledge is not None)
     messages: list[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT + (KNOWLEDGE_PROMPT if knowledge else "")},

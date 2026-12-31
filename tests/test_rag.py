@@ -259,7 +259,7 @@ def test_agent_may_not_switch_blame_only_to_please_the_verifier():
         _blame("mysql", "db_readonly_mode", "E1", "mysql-0 1/1 Running"))
     result = agent.investigate(shop, model)
     assert result.diagnosis.component == "mysql"
-    assert "Open its logs" in result.rejected[0] and "without new evidence" in result.rejected[1]
+    assert "add this line from E1: 'mysql-0 1/1 Running 0 5m'" in result.rejected[0] and "without new evidence" in result.rejected[1]
 
 
 def test_blame_may_change_after_new_evidence():
