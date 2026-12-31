@@ -82,14 +82,16 @@ The rules do not transfer. Train-Ticket has different faults, such as database a
 
 These are development numbers, one run per setting. The agent's guards were designed after seeing 12 of these cases, so expect lower scores on new incidents. The 93 held-out test cases have not been used with the LLM yet.
 
-**Retrieval quality**, keyword search on 93 held-out cases, without an LLM:
+**Retrieval quality** on 93 held-out cases, without an LLM. Vector search (`gemini-embedding-001`) was chosen on the dev split and is the default when an embedding model is set:
 
-| Knowledge | hit@1 | hit@3 | MRR |
-|---|---:|---:|---:|
-| Runbooks | 84.9% | 91.4% | 0.88 |
-| Runbooks + 24 past incidents | 90.3% | 97.8% | 0.93 |
+| Knowledge | Search | hit@1 | hit@3 | MRR |
+|---|---|---:|---:|---:|
+| Runbooks | keyword | 84.9% | 91.4% | 0.88 |
+| Runbooks | vector | 88.2% | 97.8% | 0.93 |
+| Runbooks | hybrid | 90.3% | 95.7% | 0.92 |
+| Runbooks + 24 past incidents | vector | 95.7% | 97.8% | 0.97 |
 
-The second row is optimistic: 80 of the 93 cases show the same abnormal wording as a remembered incident, because the benchmark repeats each fault on many services. Details are in [docs/level-2.md](docs/level-2.md).
+The agent results above used keyword search. The last row is optimistic: 80 of the 93 cases show the same abnormal wording as a remembered incident, because the benchmark repeats each fault on many services. Details are in [docs/level-2.md](docs/level-2.md).
 
 ## Known limitations
 

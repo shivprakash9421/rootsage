@@ -65,6 +65,19 @@ Keyword search, no LLM. The query is built by code from the incident's abnormal 
 
 Vector search is therefore the default when an embedding model is set. Hybrid is often recommended, but here both rankings count equally, so the weaker keyword ranking pulls the better one down. On 24 cases, vector and hybrid differ by only two first places, so this is a choice, not a law.
 
+The choice was then checked once on the 93 held-out cases, with no change to the search afterwards:
+
+| Knowledge | Method | hit@1 | hit@3 | MRR |
+|---|---|---:|---:|---:|
+| Runbooks | keyword | 84.9% | 91.4% | 0.88 |
+| Runbooks | **vector** | 88.2% | **97.8%** | **0.93** |
+| Runbooks | hybrid | **90.3%** | 95.7% | 0.92 |
+| Runbooks + past incidents | keyword | 90.3% | 97.8% | 0.93 |
+| Runbooks + past incidents | **vector** | **95.7%** | 97.8% | **0.97** |
+| Runbooks + past incidents | hybrid | 92.5% | 97.8% | 0.95 |
+
+With runbooks only, hybrid puts the right one first slightly more often (84 against 82 cases), while vector has it in the first three more often (91 against 89). The agent reads the first three, so vector stays the default.
+
 How to read this honestly:
 
 - **Do not use the "past incidents" rows as a headline.** In 80 of the 93 test cases the abnormal lines use exactly the same words as a remembered incident, because the benchmark injects the same fault into many services. Real incidents repeat less.
