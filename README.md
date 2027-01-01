@@ -59,7 +59,7 @@ Let a team of agents (LangGraph) investigate instead of one agent (needs `pip in
 python -m rootsage investigate trainticket/runtime/81 --engine team --rag runbooks --show-answer
 ```
 
-Let a second agent try to disprove each diagnosis (see [docs/level-4.md](docs/level-4.md), not measured yet):
+Let a second agent try to disprove each diagnosis (see [docs/level-4.md](docs/level-4.md): the first design never objected, the blind redesign is not measured yet):
 
 ```bash
 python -m rootsage investigate trainticket/runtime/9 --engine llm --rag runbooks --challenge --show-answer

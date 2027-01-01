@@ -10,7 +10,8 @@ from pathlib import Path
 
 from . import agent, rules
 from .case import DATA_ROOT, list_cases, load_case
-from .challenger import Challenger
+from .challenge_eval import evaluate_challenger, report
+from .challenger import STYLES, Challenger
 from .evaluate import evaluate, score_retrieval
 from .knowledge import SOURCES, load_documents, load_split
 from .llm import ChatClient, LLMError
@@ -41,7 +42,7 @@ def pick(args, on_step=lambda text: None, client: ChatClient | None = None):
     if args.rag != "off":
         knowledge = Retriever(load_documents(args.rag), embedder(client))
         show(f"Knowledge  {len(knowledge.documents)} documents, {knowledge.method} search")
-    challenger = Challenger(client, knowledge) if args.challenge else None
+    challenger = Challenger(client, knowledge, args.challenge) if args.challenge else None
     if args.engine == "team":
         try:
             from . import team
@@ -93,7 +94,7 @@ def run_eval(args) -> None:
             raise LLMError(f"{out} was made with other settings, so its results cannot be mixed with this run.")
         finished = saved["cases"]
     else:
-        out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}{'-challenge' if args.challenge else ''}-{name}.json"
+        out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{args.engine}-{args.rag}{'-challenge-' + args.challenge if args.challenge else ''}-{name}.json"
         out.parent.mkdir(exist_ok=True)
     rows_so_far = [row for row in finished if row["case"] in cases]
     done = len(rows_so_far)
@@ -112,7 +113,7 @@ def run_eval(args) -> None:
     show(f"Results go to {out}" + (f"   ({done} cases already finished)" if done else ""))
     score, rows = evaluate(cases, pick(args, client=client), on_case, finished)
     engine = f"{args.engine} ({client.model}, {client.requests} API requests)" if client else args.engine
-    show(f"\nEngine: {engine}   Knowledge: {args.rag}   Challenger: {'on' if args.challenge else 'off'}   Cases: {name}\n{score.report()}")
+    show(f"\nEngine: {engine}   Knowledge: {args.rag}   Challenger: {args.challenge or 'off'}   Cases: {name}\n{score.report()}")
     save(rows)
     if len(rows) < len(cases):
         show(f"\nNot finished. Run the same command again and add: --resume {out}")
@@ -135,6 +136,37 @@ def run_retrieval(args) -> None:
             show(f"{source:<10} {method:<8} {s['hit@1']:>7.1%} {s['hit@3']:>7.1%} {s['mrr']:>6.2f}")
     if not embed:
         show("\nOnly keyword search was scored. Set EMBED_MODEL in .env to add vector and hybrid.")
+
+
+def run_challenger_eval(args) -> None:
+    client = ChatClient(model=args.model)
+    client.on_wait = lambda message: show(f"  ... {message}")
+    knowledge = Retriever(load_documents("runbooks"), embedder(client))
+    setup = {"test": "challenger", "style": args.style, "model": client.model, "split": args.split, "search": knowledge.method}
+    rows: list[dict] = []
+    if args.resume:
+        out = Path(args.resume)
+        saved = json.loads(out.read_text(encoding="utf-8"))
+        if {key: saved.get(key) for key in setup} != setup:
+            raise LLMError(f"{out} was made with other settings, so its results cannot be mixed with this run.")
+        rows = saved["claims"]
+    else:
+        out = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-challenger-{args.style}-{args.split}.json"
+        out.parent.mkdir(exist_ok=True)
+    cases = load_split()[args.split][: args.limit]
+    show(f"Results go to {out}\nChallenger: {args.style}, {client.model}. Two claims per incident, one true and one wrong.")
+    finished = list(rows)
+
+    def on_row(row: dict) -> None:
+        rows.append(row)
+        out.write_text(json.dumps({**setup, "claims": rows}, indent=2), encoding="utf-8")
+        reaction = f"objects, says {row['rival']}" if row["rival"] else "objects" if row["objected"] else "agrees"
+        show(f"{len(rows):>3}/{2 * len(cases)} {'ok ' if row['ok'] else 'BAD'} {row['claim']:<5} {row['case']:<24} {row['said']} | {reaction}")
+
+    result = evaluate_challenger(cases, Challenger(client, knowledge, args.style), on_row, finished)
+    show(f"\n{report(result)}\nAPI requests used         {client.requests}")
+    if len(result) < 2 * len(cases):
+        show(f"\nNot finished. Run the same command again and add: --resume {out}")
 
 
 def _need_mcp():
@@ -183,7 +215,8 @@ def main() -> int:
         command.add_argument("--engine", choices=["rules", "llm", "team"], default="rules",
                              help="rules, one LLM agent, or a team of agents")
         command.add_argument("--model", help="use this model instead of LLM_MODEL from .env")
-        command.add_argument("--challenge", action="store_true", help="let a second agent try to disprove each diagnosis")
+        command.add_argument("--challenge", nargs="?", const="blind", default="", choices=STYLES,
+                             help="let a second agent check each diagnosis: blind (default) or ask")
         command.add_argument("--rag", choices=["off", *SOURCES], default="off", help="knowledge the LLM agent may search")
 
     find = commands.add_parser("search", help="try the knowledge search by hand")
@@ -195,6 +228,14 @@ def main() -> int:
     check = commands.add_parser("retrieval", help="score the search itself, without an LLM")
     check.add_argument("--split", choices=["dev", "test"], default="dev")
     check.set_defaults(run=run_retrieval)
+
+    alarm = commands.add_parser("eval-challenger", help="test the challenger alone with true and wrong claims")
+    alarm.add_argument("--style", choices=STYLES, default="blind")
+    alarm.add_argument("--split", choices=["dev", "test"], default="dev")
+    alarm.add_argument("--limit", type=int)
+    alarm.add_argument("--model")
+    alarm.add_argument("--resume", metavar="FILE")
+    alarm.set_defaults(run=run_challenger_eval)
 
     serve = commands.add_parser("serve-mcp", help="offer the tools for one incident through MCP")
     serve.add_argument("case")

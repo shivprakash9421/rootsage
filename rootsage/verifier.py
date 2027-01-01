@@ -10,6 +10,7 @@ is enough to support the conclusion; that is the job of the challenger (challeng
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .taxonomy import ROOT_CAUSES
@@ -99,11 +100,21 @@ def find_workload(component: str, store: EvidenceStore) -> tuple[str, str] | Non
     return None
 
 
+def _similar_names(component: str, store: EvidenceStore) -> list[str]:
+    """Workloads that share a word with a name the model made up, such as "MySQL database"."""
+    words = {w for w in re.findall(r"[a-z]{4,}", component.lower()) if w not in ("service", "database", "server")}
+    names = {service_of(line.split()[0]) for e in store.items.values() if e.tool in ("list_pods", "list_deployments")
+             for line in e.output.splitlines()[1:] if line.split()}
+    return sorted(n for n in names if words & set(re.findall(r"[a-z]{4,}", n)))[:5]
+
+
 def _how_to_cite(component: str, store: EvidenceStore) -> str:
     row = find_workload(component, store)
     if row:
         return (f"Quote its own logs or description. If it logs nothing itself, quote the error seen by others and "
                 f"add this line from {row[0]}: '{row[1]}'")
     if any(e.tool in ("list_pods", "list_deployments") for e in store.items.values()):
-        return f"'{component}' is not the name of a workload here. Use the exact name from the pod or deployment list."
+        similar = _similar_names(component, store)
+        return (f"'{component}' is not the name of a workload here. Keep the same suspect but use its exact name"
+                + (f". Similar names: {', '.join(similar)}." if similar else " from the pod or deployment list."))
     return "List the pods first, then quote its logs or description."

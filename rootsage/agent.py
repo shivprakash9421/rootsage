@@ -115,6 +115,7 @@ class Gate:
                  challenger: Challenger | None = None):
         self.challenger = challenger
         self.box, self.result, self.step, self.on_step = box, result, step, on_step
+        self.rival: tuple[str, str] | None = None  # the reviewer's own diagnosis, if it disagreed
         self.refused: tuple[str, int] | None = None  # component and amount of evidence at the last refusal
 
     def review(self, diagnosis: Diagnosis) -> str:
@@ -131,8 +132,12 @@ class Gate:
                 self.step(f"E{len(self.box.evidence.items)} get_error_logs({diagnosis.component}) "
                           "added by code before a probe is blamed")
                 return unread
-            objection = self.challenger.review(self.box, diagnosis, self.step) if self.challenger else None
+            agreed = self.rival == (diagnosis.component, diagnosis.root_cause)
+            if agreed:
+                self.step("[challenger] the agent now agrees with the independent opinion")
+            objection = None if agreed or not self.challenger else self.challenger.review(self.box, diagnosis, self.step)
             if objection:
+                self.rival = objection.rival
                 self.refused = None  # a challenge is a good reason to change the blame
                 result.challenges.append(f"{diagnosis.component}: {diagnosis.root_cause}: {objection.reason} "
                                          f"[{objection.evidence_id}] {objection.quote}")
