@@ -130,6 +130,8 @@ class Challenger:
             query = " ".join(c.quote for c in claim.citations)[:800]
             hits = self.knowledge.search(query, 3, exclude=box.incident.case_id) if self.knowledge else []
             documents = [hit.document for hit in hits if hit.document.id.startswith("runbook/")]
+            if rows := _without_pods(box):
+                parts.append("SERVICES WITHOUT ANY POD (listed by code)\n" + "\n".join(rows))
         else:
             proof = "\n".join(f"- {c.evidence_id}: {c.quote}" for c in claim.citations)
             parts.append(f"CLAIM\ncomponent: {claim.component}\nroot cause: {claim.root_cause}\nproof:\n{proof}")
@@ -140,6 +142,16 @@ class Challenger:
             limit = MAX_CHARS if e.tool.startswith("list_") else EVIDENCE_CHARS
             parts.append(f"[{e.id}] {e.tool}({e.args.get('service', '')})\n{clip(e.output, limit)}")
         return "\n\n".join(parts)
+
+
+def _without_pods(box: Toolbox) -> list[str]:
+    """Services scaled to zero. They do not appear in the pod list at all, so they are easy to overlook.
+
+    Recently restarted pods are left out on purpose: the benchmark restarts what it
+    breaks, so such a list would almost give the answer away.
+    """
+    return [f"- {e.id}: {plain(row)}" for e in box.evidence.items.values() if e.tool == "list_deployments"
+            for row in e.output.splitlines()[1:] if " 0/0 " in f"{plain(row)} "]
 
 
 def _from_verdict(args: dict) -> Objection | None:

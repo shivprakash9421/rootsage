@@ -154,3 +154,12 @@ def test_blind_input_never_contains_the_true_diagnosis_as_a_claim():
     evidence, both = claims("trainticket/runtime/9")
     texts = {k: Challenger(None)._case_file(evidence(), c) for k, c in both.items()}
     assert texts["true"] == texts["wrong"] and "db_readonly_mode" not in texts["true"]
+
+
+@pytest.mark.skipif(not (DATA_ROOT / "benchmark").is_dir(), reason="benchmark data not downloaded")
+def test_blind_reviewer_is_shown_services_without_pods():
+    evidence, both = claims("trainticket/runtime/30")
+    file = Challenger(None)._case_file(evidence(), both["true"])
+    assert "ts-train-service 0/0 0 0 6m" in file.split("SERVICES WITHOUT ANY POD")[1][:200]
+    other, both = claims("trainticket/runtime/9")
+    assert "SERVICES WITHOUT ANY POD" not in Challenger(None)._case_file(other(), both["true"])
